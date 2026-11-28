@@ -810,7 +810,7 @@ function rebuildPriceStructures(){
 const state={
   cotNumber:null,resNumber:null,status:'new',isLoaded:false,loadedSnapshot:null,
   fullPackage:'na',decorPlan:'na',photoPlan:'na',
-  step:1,savedTotal:0,includedSnapshot:'',repriceWarned:false,adjustments:{},addedLines:[],includedOpen:'',lockedOpen:'',outOpen:'',ruleStatusOpen:false,packageModified:false,applyingPackage:false,dayOfWeek:null,dayRate:'',guestRange:null,numTables:0,numGuests:0,
+  step:1,savedTotal:0,includedSnapshot:'',repriceWarned:false,adjustments:{},addedLines:[],includedOpen:'',includedDivOpen:'',lockedOpen:'',outOpen:'',ruleStatusOpen:false,packageModified:false,applyingPackage:false,dayOfWeek:null,dayRate:'',guestRange:null,numTables:0,numGuests:0,
   eventType:'',eventTypeLabel:'',createdDate:'',
   eventLocation:'cardona_hall',
   wasLoaded:false,
@@ -985,6 +985,7 @@ window.onload=async()=>{
   labelChildrenNote();
   renderIdentity();
   applyGuestCapToInput();
+  guardNumericInputs();
   renderAddons('entertainment');
   renderAddons('photo');
   renderAddons('decor');
@@ -1525,6 +1526,19 @@ function renderRuleStatus(){
 function toggleRuleStatus(){ state.ruleStatusOpen=!state.ruleStatusOpen; renderRuleStatus(); }
 // Un aviso viejo abierto encima de una pantalla nueva se lee como un error que
 // no existe. Se cierra en cada accion que cambia el contexto.
+// Ningun campo numerico del cotizador admite negativos: un precio o un
+// porcentaje negativo no existe en el negocio. Se engancha en captura, asi que
+// el valor ya esta corregido cuando corre el oninput del propio campo, y cubre
+// tambien los campos que se crean despues (add-ons, lineas manuales).
+document.addEventListener('input',function(e){
+  const el=e.target;
+  if(el&&el.tagName==='INPUT'&&el.type==='number'&&el.value!==''&&parseFloat(el.value)<0)el.value='0';
+},true);
+function guardNumericInputs(){
+  document.querySelectorAll('input[type=number]').forEach(function(el){
+    if(el.getAttribute('min')===null)el.setAttribute('min','0');
+  });
+}
 function closeBanners(){
   state.ruleStatusOpen=false;
   const el=document.getElementById('saveDateBlockAlert');
@@ -1716,6 +1730,13 @@ function removeAddedLine(i){
   (state.addedLines||[]).splice(i,1);
   markEdited();renderIncluded();calcTotal();
 }
+// Abre una division del panel y cierra la que estuviera abierta: una sola a la
+// vez, igual que las subdivisiones.
+function openIncludedDiv(d){
+  state.includedDivOpen=(state.includedDivOpen===d)?'':d;
+  state.includedOpen='';
+  renderIncluded();
+}
 function openIncluded(key){
   state.includedOpen=(state.includedOpen===key)?'':key;
   renderIncluded();
@@ -1834,12 +1855,18 @@ function renderIncluded(){
     const col=divColor(d), list=byDiv[d];
     const total=list.reduce(function(a,g){return a+g.rows.filter(lineIncluded).length;},0);
     const adjs=list.reduce(function(a,g){return a+adjCount(g.key);},0);
-    html+='<div style="display:flex;align-items:center;gap:8px;padding:8px 14px;background:'+col+';border-top:1px solid #FFF">'+
+    // El nivel de division se pliega y arranca CERRADO. Decor trae cuatro
+    // subdivisiones y las mostraba las cuatro a la vez, asi que el panel salia
+    // larguisimo; cerrado, cada categoria ocupa una linea como las demas.
+    const dOpen=state.includedDivOpen===d;
+    html+='<div onclick="openIncludedDiv(\''+d+'\')" style="display:flex;align-items:center;gap:8px;padding:8px 14px;background:'+col+';border-top:1px solid #FFF;cursor:pointer">'+
+      '<span style="font-size:11px;color:rgba(255,255,255,.8)">'+(dOpen?'\u25be':'\u25b8')+'</span>'+
       '<span style="font-size:11px;font-weight:700;letter-spacing:2px;color:#FFF">'+d.toUpperCase()+'</span>'+
       '<span style="flex:1"></span>'+
       (adjs?'<span style="font-size:9px;font-weight:700;color:#FFF;background:rgba(0,0,0,.28);padding:2px 7px">'+adjs+' AJUSTES</span>':'')+
       '<span style="font-size:10px;color:rgba(255,255,255,.75)">'+total+' l\u00edneas</span>'+
       '</div>';
+    if(!dOpen)return;
     list.forEach(function(g){
       const open=state.includedOpen===g.key;
       const inc=g.rows.filter(lineIncluded);
@@ -2056,6 +2083,15 @@ function dayFamily(day){
 function validateQuote(){
   const blocks=[],warns=[];
   const day=state.dayOfWeek;
+  // "Una cotizacion sin nada no es cotizacion" (James, 28 nov 2026). El minimo
+  // sale de Business_Rules.quote.min_categories, no del codigo.
+  const minCat=ruleNum('quote','min_categories');
+  if(minCat>0){
+    const chosen=5-(typeof emptyDivisions==='function'?emptyDivisions().length:5);
+    if(chosen<minCat)
+      blocks.push({key:'quote',sub:'min_categories',
+        msg:'Choose at least '+minCat+' categor'+(minCat===1?'y':'ies')+' \u2014 a quotation with nothing sold is not a quotation'});
+  }
   const g=parseInt(document.getElementById('numGuests').value);
   if(!guestsInRange(g)){
     const c=guestCap();
@@ -2679,7 +2715,7 @@ function setDecorPlan(tier,btn){markEdited();
   setDecorPlanInternal(tier,false);
 }
 
-function onDecorHonorTierChange(){markEdited();
+function onDecorHonorTierChange(){markEdited();releasePlan('decor');
   const tier=document.getElementById('decorHonorTier').value;
   const typeSelect=document.getElementById('decorHonorType');
   if(tier&&tier!=='legacy'){
@@ -2694,7 +2730,27 @@ function onDecorHonorTierChange(){markEdited();
 
 // Un solo handler para los selects de subdivision sin logica propia. Re-dibuja
 // los add-ons porque el cupo depende de cuantas subdivisiones estan elegidas.
-function onDecorSubChange(){markEdited();calcDecorPrice();calcTotal();renderAddons('decor');}
+// Tocar una subdivision rompe el paquete: lo elegido ya no es el plan que se
+// marco, asi que el plan vuelve a "no aplicable" y el precio deja de salir del
+// bundle. NO se borra lo elegido: el cambio del usuario es el que manda.
+function releasePlan(which){
+  if(which==='decor'){
+    if(state.decorPlan==='na')return;
+    state.decorPlan='na';
+    document.querySelectorAll('#decorTierBtns .tier-btn').forEach(function(b){b.classList.remove('active');});
+    const na=document.querySelector('#decorTierBtns .tier-btn.na');if(na)na.classList.add('active');
+  } else {
+    if(state.photoPlan==='na')return;
+    state.photoPlan='na';
+    document.querySelectorAll('#photoTierBtns .tier-btn').forEach(function(b){b.classList.remove('active');});
+    const na=document.querySelector('#photoTierBtns .tier-btn.na');if(na)na.classList.add('active');
+    // Lo que el bundle habia traido en 0 vuelve a su precio de catalogo.
+    (state.addons.photo||[]).forEach(function(r){
+      if(r.included){r.included=false;r.price=addonPrice(r.addonId);}
+    });
+  }
+}
+function onDecorSubChange(){markEdited();releasePlan('decor');calcDecorPrice();calcTotal();renderAddons('decor');}
 
 // Arma un select de tipo (flowers/balloons/others) dejando solo los que tienen
 // precio activo en el tier elegido. Essential solo vende el trio (others), asi
@@ -2714,7 +2770,7 @@ function fillDecorTypeOptions(selId,map,types){
   sel.value=(prev&&num((map||{})[prev])>0)?prev:first;
   return n;
 }
-function onDecorCPTierChange(){markEdited();
+function onDecorCPTierChange(){markEdited();releasePlan('decor');
   const tier=document.getElementById('decorCPTier').value;
   const typeSelect=document.getElementById('decorCPType');
   if(tier&&tier!=='legacy'){
@@ -2778,9 +2834,13 @@ function setDecorPlanInternal(tier,skipValueOverwrite){
       const extEl=document.getElementById('decorExtrasTier');
       if(tier==='essential'){extEl.value='';extEl.disabled=false;}
       else{if(extEl.querySelector(`option[value="${tier}"]`))extEl.value=tier;extEl.disabled=false;}
-      // Default types to Flowers
-      const ht=document.getElementById('decorHonorType');if(ht){ht.disabled=false;if(!ht.value)ht.value='flowers';}
-      const ct=document.getElementById('decorCPType');if(ct){ct.disabled=false;if(!ct.value)ct.value='flowers';}
+      // En modo full la lista de tipos se ARMA con los que tienen precio activo
+      // en ese tier, igual que en manual. Forzar 'flowers' dejaba Essential en 0,
+      // porque sus filas CEN-F y CEN-B estan inactivas: Essential solo vende others.
+      const nh=fillDecorTypeOptions('decorHonorType',(catalog.HONOR||{})[tier],['flowers','balloons']);
+      const hte=document.getElementById('decorHonorType');if(hte)hte.disabled=(nh<=1);
+      const nc=fillDecorTypeOptions('decorCPType',(catalog.CP||{})[tier],['flowers','balloons','others']);
+      const cte=document.getElementById('decorCPType');if(cte)cte.disabled=(nc<=1);
     } else {
       ['decorHonorTier','decorDiningTier','decorCPTier','decorExtrasTier'].forEach(id=>{const el=document.getElementById(id);if(el)el.disabled=false;});
     }
@@ -2850,8 +2910,17 @@ function calcDecorPrice(){
 function onDecorExtrasTier(){markEdited();
   const tier=document.getElementById('decorExtrasTier').value;
   const badge=document.getElementById('extrasInfo');
-  const map={elegant:'3 extras included',prestige:'5 extras included',legacy:'Legacy extras included'};
-  if(tier&&map[tier]){badge.textContent=map[tier];badge.style.display='inline-block';}else badge.style.display='none';
+  // El numero salia de un mapa escrito en el codigo (3 y 5) que no era el cupo
+  // real y nunca cambiaba al elegir subdivisiones. Ahora sale del cupo que
+  // calcula decorAddonAllowance() desde decor_allowance.
+  if(!tier){badge.style.display='none';}
+  else if(tier==='legacy'){
+    badge.textContent='Legacy \u2014 defined by hand';badge.style.display='inline-block';
+  } else {
+    const q=(typeof decorAddonAllowance==='function')?decorAddonAllowance():0;
+    badge.textContent=q+' add-on'+(q===1?'':'s')+' included';
+    badge.style.display='inline-block';
+  }
   calcTotal();
 }
 
@@ -2981,7 +3050,7 @@ function renderPhotoBundleBar(){
   wrap.innerHTML='<button class="tier-btn na active" onclick="setPhotoPlan(\'na\',this)">Not Applicable</button>'+
     list.map(function(l){return '<button class="tier-btn" onclick="setPhotoPlan(\''+l+'\',this)">'+l+'</button>';}).join('');
 }
-function onPhotoSubChange(){markEdited();calcTotal();}
+function onPhotoSubChange(){releasePlan('photo');markEdited();calcTotal();}
 function setPhotoPlanInternal(bundle){
   state.photoPlan=bundle||'na';
   const cov=document.getElementById('photoTier');
@@ -3548,7 +3617,10 @@ function renderDiscountsSummary(anchorSubtotal,appliedCat,fpAmount,manualAmount,
       if(!dc.eligible||!dc.amount)return;
       rows.push('<div style="display:flex;align-items:center;gap:6px;padding:4px 0">'+
         '<span style="width:13px;text-align:center;color:#6EC98A">\u2713</span>'+
-        '<span style="flex:1;font-size:11px">'+catLabels[k]+' \u2014 '+(Math.round(dc.pct*100)/100)+'%</span>'+
+        // Este span no traia color y heredaba el del body (#1A1A1A) sobre el
+        // fondo oscuro del bloque de precios: texto negro sobre negro. Solo se
+        // veian el chulo y el monto, que si tienen color propio.
+        '<span style="flex:1;font-size:11px;color:#CCC">'+catLabels[k]+' \u2014 '+(Math.round(dc.pct*100)/100)+'%</span>'+
         '<span style="color:#6EC98A;font-size:12px;min-width:62px;text-align:right">-'+fmtMoney(dc.amount)+'</span></div>');
     });
     if(appliedCat)
@@ -3769,7 +3841,7 @@ async function resetForm(){
   disc.manual={pct:0,reason:'',amount:0};
   state.status='new';state.resNumber=null;state.selectedDate=null;state.isExternalEvent=false;state.isLoaded=false;state.loadedSnapshot=null;
   state.savedTotal=0;state.repriceWarned=false;state.includedSnapshot='';
-  state.adjustments={};state.addedLines=[];state.includedOpen='';state.lockedOpen='';state.outOpen='';
+  state.adjustments={};state.addedLines=[];state.includedOpen='';state.includedDivOpen='';state.lockedOpen='';state.outOpen='';
   state.adminMode=false;state.adminReason='';state.pendingOverrides=[];
   ['dayOfWeek','guestRange','venuePriceDisplay','cateringPriceDisplay','decorCPPrice','extrasInfo','framesPrice','framesTablesDisplay'].forEach(id=>{const el=document.getElementById(id);if(el)el.style.display='none';});
   ['p-venue','p-catering','p-decor','p-entertainment','p-photo'].forEach(id=>document.getElementById(id).textContent='—');
@@ -3814,6 +3886,9 @@ function clearSelections(){
    'decorHonorTier','decorDiningTier','decorCPTier','decorExtrasTier',
    'photoTier','photoVideo','photoShootPlan','decorHonorType','decorCPType'
   ].forEach(function(id){const e=document.getElementById(id);if(e)e.value='';});
+  // Vaciar el select de linea no basta: el de plan se queda con las opciones de
+  // la linea anterior y habilitado, y un plan sin linea es imposible.
+  if(typeof onCateringLineChange==='function')onCateringLineChange();
   document.querySelectorAll('.tier-btn').forEach(function(b){b.classList.remove('active');});
   document.querySelectorAll('.tier-btn.na').forEach(function(b){b.classList.add('active');});
   if(typeof setDecorPlanInternal==='function')setDecorPlanInternal('na',false);
