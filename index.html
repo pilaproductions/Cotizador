@@ -1483,7 +1483,6 @@ function renderRuleStatus(){
     return;
   }
   const miss=missingRequired();
-  const empty=emptyDivisions();
   let v={blocks:[],warns:[]};
   try{v=validateQuote();}catch(e){}
   const line=function(color,icon,label,text){
@@ -1495,13 +1494,16 @@ function renderRuleStatus(){
   const items=[];
   v.blocks.forEach(function(b){items.push(line('#A32D2D','&#x26D4;','BLOQUEA',b.msg));});
   v.warns.forEach(function(b){items.push(line('#B85C00','&#x26A0;','AVISO',b.msg));});
+  // La barra muestra solo lo obligatorio y los avisos que importan. Las
+  // categorias sin elegir se quitaron: no eligir Decor no es un problema.
+  const spec=(typeof isSpecialDate==='function'&&isSpecialDate())?specialDateName():'';
+  if(spec)items.push(line('#B85C00','&#x2605;','FECHA',spec+' \u2014 fecha especial, sin descuento de dia'));
   miss.forEach(function(m){items.push(line('#6A6A6A','&#x25CB;','FALTA',m));});
-  empty.forEach(function(d){items.push(line('#8A8A8A','&#x25CB;','SIN ELEGIR',d));});
   if(!v.blocks.length&&!miss.length){
     items.unshift(line('#1E5C2E','&#x2713;','LISTO','Se puede guardar'));
   }
   // Cabecera siempre visible con el resumen; el detalle se abre al oprimir.
-  const nB=v.blocks.length, nW=v.warns.length, nF=miss.length+empty.length;
+  const nB=v.blocks.length, nW=v.warns.length+(spec?1:0), nF=miss.length;
   const head=[];
   if(nB)head.push('<span style="color:#A32D2D">&#x26D4; '+nB+' bloquea'+(nB>1?'n':'')+'</span>');
   if(nW)head.push('<span style="color:#B85C00">&#x26A0; '+nW+' aviso'+(nW>1?'s':'')+'</span>');
@@ -1521,6 +1523,14 @@ function renderRuleStatus(){
   bar.style.display='block';
 }
 function toggleRuleStatus(){ state.ruleStatusOpen=!state.ruleStatusOpen; renderRuleStatus(); }
+// Un aviso viejo abierto encima de una pantalla nueva se lee como un error que
+// no existe. Se cierra en cada accion que cambia el contexto.
+function closeBanners(){
+  state.ruleStatusOpen=false;
+  const el=document.getElementById('saveDateBlockAlert');
+  if(el)el.style.display='none';
+  if(typeof renderRuleStatus==='function')renderRuleStatus();
+}
 
 function capitalize(t){const s=String(t==null?'':t);return s?(s.charAt(0).toUpperCase()+s.slice(1)):'';}
 // ── CONGELADO DEL CONTENIDO ─────────────────────────────────────────────────
@@ -2025,7 +2035,24 @@ function minEntSatisfied(){
   const snd=(document.getElementById('soundPlan')||{}).value;
   return !!((ent&&ent!=='na')||(snd&&snd!=='na'));
 }
-function dayInKey(key,day){return String(key||'').split(',').map(x=>x.trim()).includes(day);}
+// Las llaves de Business_Rules vienen abreviadas ('Fri,Sun') y state.dayOfWeek
+// trae el nombre completo ('Friday'). La comparacion exacta nunca coincidia, asi
+// que la regla de viernes y domingo jamas se disparaba. Se compara por prefijo.
+function dayInKey(key,day){
+  const d=String(day||'').trim().toLowerCase();
+  if(!d)return false;
+  return String(key||'').split(',').map(function(x){return x.trim().toLowerCase();})
+    .some(function(x){return !!x&&(d===x||d.indexOf(x)===0);});
+}
+// La familia de un dia sale de Business_Rules.day_tier, no del codigo:
+// Prestige=Sat, Elegant=Fri,Sun, Essential=Mon..Thu.
+function dayFamily(day){
+  if(!day)return '';
+  const g=ruleGroup('day_tier');
+  let f='';
+  Object.keys(g).forEach(function(k){if(dayInKey(String(g[k]||''),day))f=k;});
+  return f||String(day);
+}
 function validateQuote(){
   const blocks=[],warns=[];
   const day=state.dayOfWeek;
@@ -2252,8 +2279,13 @@ function onDateChange(){
   const p=val.split('/');if(p.length!==3)return;
   const d=new Date(parseInt(p[2]),parseInt(p[0])-1,parseInt(p[1]));if(isNaN(d.getTime()))return;
   const days=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+  const prevFamily=dayFamily(state.dayOfWeek);
   state.dayOfWeek=days[d.getDay()];
   state.dayRate='';   // al cambiar la fecha la tarifa vuelve a la del dia real
+  // Cambiar a un dia de otra familia cambia lo que se puede vender, asi que lo
+  // elegido deja de ser valido. Dentro de la misma familia se conserva.
+  if(prevFamily&&dayFamily(state.dayOfWeek)!==prevFamily)
+    clearSelectionsIfAny('Cambio de dia \u2014 se limpiaron los servicios elegidos');
   const dow=document.getElementById('dayOfWeek');dow.textContent=state.dayOfWeek;dow.style.display='inline-block';
   const today=new Date();today.setHours(0,0,0,0);
   clearErr('eventDate');
@@ -2337,8 +2369,14 @@ function setEventTypeByLabel(label,internal){
 function onEventTypeChange(){
   const sel=document.getElementById('eventType');
   const opt=sel.options[sel.selectedIndex];
+  const prevInternal=state.eventType||'';
   state.eventTypeLabel=sel.value||'';
   state.eventType=(opt&&opt.getAttribute('data-internal'))||'';
+  // La familia ES el valor interno: Quinceanera y Sweet 16 comparten
+  // 'quinceanera', Baby Shower y Gender Reveal comparten 'babyshower'. Cambiar
+  // de etiqueta dentro de la misma familia no limpia nada.
+  if(prevInternal&&state.eventType&&state.eventType!==prevInternal)
+    clearSelectionsIfAny('Cambio de tipo de evento \u2014 se limpiaron los servicios elegidos');
   // Sugerencia de estilo por tipo de evento: solo rellena lo que este vacio,
   // nunca pisa lo que ya elegiste.
   const style=decorStyleForEvent();
@@ -2488,21 +2526,21 @@ function onCateringLineChange(){markEdited();
 }
 
 function updateCateringRules(){
-  const line=document.getElementById('cateringLine').value;const day=state.dayOfWeek;const guests=state.numGuests;const vt=document.getElementById('venueTier').value;
-  if(!line){hideAlert('cateringAlert');return;}
-  if(line==='collection'){
-    if(day==='Saturday'&&vt!=='prestige')showAlert('cateringAlert','Saturday + Catering Collection requires Venue Prestige.','warn');
-    else if(['Friday','Sunday'].includes(day)&&guests>=70&&vt!=='prestige')showAlert('cateringAlert','70+ guests Fri/Sun with Catering Collection requires Venue Prestige.','warn');
-    else if(['Monday','Tuesday','Wednesday','Thursday'].includes(day)&&!['elegant','prestige'].includes(vt))showAlert('cateringAlert','Catering Collection Mon–Thu requires Venue Elegant or Prestige.','info');
-    else hideAlert('cateringAlert');
-  }
-  else hideAlert('cateringAlert');
+  // Las tres reglas que vivian aqui (Collection en sabado exige Prestige, 70+
+  // invitados Fri/Sun exige Prestige, Collection Mon-Thu exige Elegant o
+  // Prestige) estaban escritas en el codigo y no en Business_Rules, y
+  // contradecian lo decidido: sabado bloquea, Fri/Sun avisa, Mon-Thu libre.
+  // Quitadas por decision de James, 28 nov 2026.
+  hideAlert('cateringAlert');
 }
 
 function onCateringPlanChange(){markEdited();
   const plan=document.getElementById('cateringPlan').value;
   const price=plan?(CATERING_PPX[plan]||0)*state.numGuests:0;
   state.prices.catering=price;
+  // El renglon de rango y orden de cocina solo se redibujaba al cambiar los
+  // invitados, asi que al cambiar de plan se quedaba con el texto del anterior.
+  updateCateringTrays();
   const el=document.getElementById('cateringPriceDisplay');
   if(el)el.style.display='none'; // price shown only in header/summary, not next to plan
   document.getElementById('catering-header-price').textContent=price?fmtMoney(price):'';
@@ -3667,6 +3705,7 @@ function collectData(){
 }
 
 async function saveQuotation(){
+  closeBanners();
   if(!validateRequired()){showToast('Please fill all required fields','error');return;}
   if(!gateByRules())return;
   if(state.wasLoaded&&!hasChanges()){showToast('No changes detected — not saved again','info');state.status='quoted';renderIdentity();return;}
@@ -3696,6 +3735,7 @@ async function saveQuotation(){
 }
 
 async function newQuotation(){
+  closeBanners();
   showConfirm('New Quotation','Start new quotation? Current form will be cleared.',async()=>{await resetForm();});
 }
 
@@ -3763,6 +3803,55 @@ async function resetForm(){
 }
 
 let allLoadedQuotations=[];
+// Verdadero mientras se carga una cotizacion guardada: impide que el borrado por
+// cambio de familia se dispare con los valores que la carga esta escribiendo.
+let LOADING_RECORD=false;
+// Limpia SOLO lo elegido: las cinco categorias, add-ons, paquete y descuentos.
+// No toca cliente, fecha, invitados, tipo de evento ni el COT#. Cambiar de dia
+// no es empezar una cotizacion nueva, es volver a elegir servicios.
+function clearSelections(){
+  ['venueTier','cateringLine','cateringPlan','entPlan','soundPlan',
+   'decorHonorTier','decorDiningTier','decorCPTier','decorExtrasTier',
+   'photoTier','photoVideo','photoShootPlan','decorHonorType','decorCPType'
+  ].forEach(function(id){const e=document.getElementById(id);if(e)e.value='';});
+  document.querySelectorAll('.tier-btn').forEach(function(b){b.classList.remove('active');});
+  document.querySelectorAll('.tier-btn.na').forEach(function(b){b.classList.add('active');});
+  if(typeof setDecorPlanInternal==='function')setDecorPlanInternal('na',false);
+  if(typeof setPhotoPlanInternal==='function')setPhotoPlanInternal('na');
+  state.decorPlan='na';state.photoPlan='na';
+  state.addons={entertainment:[],photo:[],decor:[],catering:[]};
+  state.adjustments={};state.addedLines=[];
+  state.prices={venue:0,catering:0,decor:0,entertainment:0,photo:0};
+  ['venue','catering','decor','entertainment','photo'].forEach(function(k){
+    disc[k]={eligible:false,pct:0,amount:0,checked:false};});
+  disc.fp={eligible:false,tier:'',pct:0,amount:0,checked:false};
+  disc.manual={pct:0,reason:'',amount:0};
+  disc.day.checked=false;state.dayRate='';
+  const mp=document.getElementById('manualDiscPct');if(mp)mp.value='';
+  const mr=document.getElementById('manualDiscReason');if(mr)mr.value='';
+  const fp=document.getElementById('fullPackage');if(fp)fp.value='';
+  ['p-venue','p-catering','p-decor','p-entertainment','p-photo'].forEach(function(id){
+    const e=document.getElementById(id);if(e)e.textContent='\u2014';});
+  ['venue-header-price','catering-header-price','decor-header-price','ent-header-price',
+   'photo-header-price','honor-price','dining-price','cp-price','extras-price'
+  ].forEach(function(id){const e=document.getElementById(id);if(e)e.textContent='';});
+  const dht=document.getElementById('decorHonorType');if(dht)dht.disabled=true;
+  const dct=document.getElementById('decorCPType');if(dct)dct.disabled=true;
+  if(typeof renderAddons==='function')['entertainment','photo','decor','catering'].forEach(function(d){try{renderAddons(d);}catch(e){}});
+  if(typeof updateVenueOptions==='function')updateVenueOptions();
+  if(typeof updateSoundOptions==='function')updateSoundOptions();
+  if(typeof updateCateringTrays==='function')updateCateringTrays();
+  if(typeof renderPackages==='function')renderPackages();
+  if(typeof updateFullPackageOptions==='function')updateFullPackageOptions();
+  calcTotal();
+}
+// Solo se limpia si de verdad habia algo elegido y no estamos cargando.
+function clearSelectionsIfAny(reason){
+  if(LOADING_RECORD||state.isLoaded)return;
+  if(typeof emptyDivisions==='function'&&emptyDivisions().length>=5)return;
+  clearSelections();
+  if(typeof showToast==='function')showToast(reason,'warn');
+}
 async function openLoadModal(){
   document.getElementById('loadModal').classList.add('show');
   document.getElementById('searchInput').value='';
@@ -3792,6 +3881,8 @@ function loadQuotation(cotNum){
   // (load start)
   // Close modal immediately
   closeModal();
+  LOADING_RECORD=true;   // ver clearSelectionsIfAny
+  closeBanners();
 
   // ── Step 1: Simple text fields ──
   document.getElementById('clientName').value=rec['Client Name']||'';
@@ -3870,6 +3961,7 @@ function loadQuotation(cotNum){
 
   // ── Set isLoaded and saved prices BEFORE any calc-triggering steps ──
   state.isLoaded=true;
+  LOADING_RECORD=false;
   state.wasLoaded=true;
   state.prices.venue=parseFloat(rec['Price Venue'])||0;
   state.prices.catering=parseFloat(rec['Price Catering'])||0;
@@ -4005,6 +4097,7 @@ function loadQuotation(cotNum){
   state.includedSnapshot=rec['Included Snapshot']||'';
   restoreAdjustments(state.includedSnapshot);
   state.isLoaded=true;
+  LOADING_RECORD=false;
   calcTotal();
   state.wasLoaded=true;
   state.loadedSnapshot={...collectData()};
@@ -4098,6 +4191,7 @@ async function confirmReservationGo(){
   await confirmReservation();
 }
 async function confirmReservation(){
+  closeBanners();
   if(state.status==='reserved'){showToast('Already reserved','warn');return;}
   if(!validateRequired()){showToast('Please fill all required fields first','error');return;}
   if(!gateByRules())return;
@@ -4197,6 +4291,7 @@ function buildDiscountDetail(){
 function fmtPDFMoney(n){return '$'+(parseFloat(n)||0).toLocaleString('en-US',{minimumFractionDigits:0,maximumFractionDigits:0});}
 
 function generatePDF(){
+  closeBanners();
   const isRes=state.status==='reserved';
   const cotNum=state.cotNumber||'—';
   const resNum=state.resNumber||'';
