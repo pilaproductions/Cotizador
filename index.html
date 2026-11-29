@@ -1281,6 +1281,23 @@ function packagesForEvent(){
   return (catalog.packages||[]).filter(function(p){
     const types=String(p['Event_Type']||'').split(',').map(function(x){return x.trim().toLowerCase();});
     const okType=types.indexOf('all')>-1||types.indexOf(String(et).toLowerCase())>-1;
+    // Faltaban dos filtros: Active, que dejaba ver los tres paquetes inactivos
+    // en el paso 2, y las campanas, que tienen su propia tira.
+    const act=String(p['Active']||'').trim().toUpperCase()==='Y';
+    return okType&&act&&!isCampaign(p)&&String(p['Entity_Scope']||'ch').toLowerCase()===scope;
+  });
+}
+// Las campanas vigentes para este evento. Van en su propia tira para que se lea
+// que son temporales y no parte del catalogo permanente.
+function campaignsForEvent(){
+  const et=state.eventType;
+  if(!et)return [];
+  const scope=state.isExternalEvent?'pilab':'ch';
+  return (catalog.packages||[]).filter(function(p){
+    if(!isCampaign(p)||!campaignOpen(p))return false;
+    if(String(p['Active']||'').trim().toUpperCase()!=='Y')return false;
+    const types=String(p['Event_Type']||'').split(',').map(function(x){return x.trim().toLowerCase();});
+    const okType=types.indexOf('all')>-1||types.indexOf(String(et).toLowerCase())>-1;
     return okType&&String(p['Entity_Scope']||'ch').toLowerCase()===scope;
   });
 }
@@ -1288,7 +1305,10 @@ function renderPackages(){
   const wrap=document.getElementById('pkgList');
   if(!wrap)return;
   if(!state.eventType){wrap.innerHTML='<div style="font-size:11px;color:#999;padding:6px 0">Elige el tipo de evento en el paso 1.</div>';return;}
-  const list=packagesForEvent();
+  // Las campanas vigentes van primero: son la oferta del momento y lo que se
+  // quiere que el cliente vea antes del catalogo permanente.
+  const camps=campaignsForEvent();
+  const list=camps.concat(packagesForEvent());
   if(!list.length){
     wrap.innerHTML='<div style="font-size:11px;color:#999;padding:6px 0">No hay paquete definido para este tipo de evento'+
       (state.isExternalEvent?' en evento externo':'')+'. Va por categor\u00edas.</div>';
@@ -1303,15 +1323,21 @@ function renderPackages(){
     const parts=[p['Venue']?'Venue '+p['Venue']:'',p['Catering']||'',p['Decor']?'Decor '+p['Decor']:'',
       p['Entertainment']||'',p['Photo']||''].filter(function(x){return x;}).join(' \u00b7 ');
     const priceTxt=!pr.ready?'Falta invitados':(pr.custom?('desde '+fmtMoney(pr.total)+' + Decor a definir'):fmtMoney(pr.total));
-    const lbl=packageLabelFor(p);
-    return '<div style="border:1px solid '+(mod?'#B85C00':(upg?'#1E5C2E':(sel?'#C9A84C':'#E8E8E8')))+';background:'+(sel?'#FDF8EE':'#FFF')+';padding:10px 14px;margin-bottom:8px">'+
+    const camp=isCampaign(p);
+    // El nombre de una campana es el de la hoja: no tiene nivel, asi que no
+    // pasa por Package_Labels.
+    const lbl=camp?{name:p['Name'],tagline:p['Tagline']}:packageLabelFor(p);
+    const until=camp?dateOnly(p['Valid_To']):'';
+    return '<div style="border:1px solid '+(camp?'#A8863A':(mod?'#B85C00':(upg?'#1E5C2E':(sel?'#C9A84C':'#E8E8E8'))))+';background:'+(camp?'#FFFBF2':(sel?'#FDF8EE':'#FFF'))+';padding:10px 14px;margin-bottom:8px">'+
       '<div style="display:flex;align-items:baseline;gap:10px">'+
+      (camp?'<span style="font-size:8px;letter-spacing:1.5px;text-transform:uppercase;background:#A8863A;color:#FFF;padding:2px 6px;font-weight:700">Campaign</span>':'')+
       '<span style="font-family:\'Cormorant Garamond\',serif;font-size:15px;font-weight:600">'+lbl.name+'</span>'+
       '<span style="font-size:10px;color:#888;font-style:italic;flex:1">'+(lbl.tagline||'')+'</span>'+
       '<span style="font-size:13px;font-weight:700;color:#1A1A1A">'+priceTxt+'</span>'+
       '<button class="btn '+((mod||upg)?'btn-outline':(sel?'btn-gold':'btn-outline'))+'" style="'+(mod?'border-color:#B85C00;color:#B85C00':(upg?'border-color:#1E5C2E;color:#1E5C2E':''))+'" onclick="applyPackage(\''+p['Package_ID']+'\')">'+(mod?'Below \u00b7 reapply':(upg?'Upgraded':(sel?'Selected':'Select')))+'</button>'+
       '</div>'+
-      '<div style="font-size:10px;color:#666;letter-spacing:0.3px;margin-top:4px">'+parts+'</div>'+
+      '<div style="font-size:10px;color:#666;letter-spacing:0.3px;margin-top:4px">'+parts+
+        (until?' <span style="color:#A8863A">\u00b7 until '+until+'</span>':'')+'</div>'+
       '</div>';
   }).join('');
 }
@@ -3206,6 +3232,42 @@ function pkgCompositionPrice(pk){
   });
   return t;
 }
+// ── CAMPAÑAS ───────────────────────────────────────────────────────────────
+// Una campana es un paquete con fecha de vencimiento: misma hoja, misma
+// composicion, mismo Discount_Pct, y dos columnas mas que la limitan en el
+// tiempo. Kind='campaign' la distingue de un paquete permanente.
+//
+// La ventana se compara contra HOY, no contra la fecha del evento: una promocion
+// vale cuando el cliente reserva, no cuando la fiesta ocurre.
+//
+// Celda vacia = sin limite por ese lado, asi que una campana con Valid_To y sin
+// Valid_From ya esta abierta, y una sin ninguna de las dos es permanente.
+function dateOnly(v){
+  if(v==null)return '';
+  if(typeof v==='object'&&typeof v.getTime==='function'){
+    const y=v.getFullYear(),m=('0'+(v.getMonth()+1)).slice(-2),d=('0'+v.getDate()).slice(-2);
+    return y+'-'+m+'-'+d;
+  }
+  const t=String(v).trim();
+  const m=t.match(/^(\d{4}-\d{2}-\d{2})/);
+  return m?m[1]:'';
+}
+function todayKey(){
+  const d=new Date(), m=('0'+(d.getMonth()+1)).slice(-2), dd=('0'+d.getDate()).slice(-2);
+  return d.getFullYear()+'-'+m+'-'+dd;
+}
+function isCampaign(pk){
+  return String(pk['Kind']||'package').trim().toLowerCase()==='campaign';
+}
+// Las fechas se comparan como texto YYYY-MM-DD: no hay zona horaria que corra
+// un dia, que es el error que ya aparecio dos veces en este sistema.
+function campaignOpen(pk){
+  const t=todayKey();
+  const f=dateOnly(pk['Valid_From']), u=dateOnly(pk['Valid_To']);
+  if(f&&t<f)return false;
+  if(u&&t>u)return false;
+  return true;
+}
 function pkgLevelOf(pk){
   const id=String(pk['Package_ID']||'').toUpperCase();
   if(id.slice(-8)==='-PREMIER')return 'SIGNATURE';
@@ -3216,13 +3278,17 @@ function pkgLevelOf(pk){
 // cercano de los que NO, para poder decirle al cliente que le falta. Eso ultimo
 // es lo que convierte el aviso en herramienta de venta en vez de un cartel.
 function packageMatch(){
-  const out={id:'',name:'',pct:0,level:'',base:0,near:null};
+  const out={id:'',name:'',pct:0,level:'',base:0,campaign:false,near:null};
   if(!catalog.loaded||!Array.isArray(catalog.packages))return out;
   const et=String(state.eventType||'').toLowerCase();
   let best=null, near=null;
   catalog.packages.forEach(function(pk){
     if(String(pk['Active']||'').trim().toUpperCase()!=='Y')return;
-    if(String(pk['Kind']||'package').trim().toLowerCase()!=='package')return;
+    // Entran los paquetes permanentes y las campanas con ventana abierta. El
+    // ganador es el de mayor porcentaje y aplica UNO SOLO, asi que una campana
+    // le gana a un paquete en un mes flojo, que es para lo que existe.
+    if(isCampaign(pk)){ if(!campaignOpen(pk))return; }
+    else if(String(pk['Kind']||'package').trim().toLowerCase()!=='package')return;
     const types=String(pk['Event_Type']||'').toLowerCase().split(',').map(function(x){return x.trim();});
     if(types.indexOf('all')===-1&&types.indexOf(et)===-1)return;
     const miss=[];
@@ -3232,18 +3298,25 @@ function packageMatch(){
       if(catAnchor(c[0])+0.5<need)miss.push(PKG_CAT_LABEL[c[0]]);
     });
     const pct=num(pk['Discount_Pct']);
+    const cbase=pkgCompositionPrice(pk);
+    // GANA EL QUE LE DA MAS AL CLIENTE, EN DOLARES — no el de mayor porcentaje.
+    // Las bases son distintas: una campana de Decor al 15% sobre $5,435 da $815,
+    // y el Signature al 12% sobre $15,935 da $1,912. Comparando porcentajes, el
+    // cliente que mas compra recibiria menos. Corregido el 29 nov 2026.
+    const camt=isFinite(cbase)?cbase*(pct/100):0;
     if(!miss.length){
-      if(!best||pct>best.pct)
+      if(!best||camt>best.amt)
         best={id:pk['Package_ID'],name:pk['Name'],pct:pct,level:pkgLevelOf(pk),
-              base:pkgCompositionPrice(pk)};
+              base:cbase,amt:camt,campaign:isCampaign(pk)};
     }else if(pct>0){
       // El mas cercano: el que le falta menos y, a igualdad, el que mas da.
-      if(!near||miss.length<near.miss.length||(miss.length===near.miss.length&&pct>near.pct))
-        near={id:pk['Package_ID'],name:pk['Name'],pct:pct,miss:miss,
-              base:pkgCompositionPrice(pk)};
+      // El mas cercano: el que le falta menos y, a igualdad, el que mas da.
+      if(!near||miss.length<near.miss.length||(miss.length===near.miss.length&&camt>num(near.amt)))
+        near={id:pk['Package_ID'],name:pk['Name'],pct:pct,miss:miss,base:cbase,amt:camt};
     }
   });
-  if(best){out.id=best.id;out.name=best.name;out.pct=best.pct;out.level=best.level;out.base=best.base;}
+  if(best){out.id=best.id;out.name=best.name;out.pct=best.pct;out.level=best.level;
+           out.base=best.base;out.campaign=!!best.campaign;}
   out.near=near;
   return out;
 }
