@@ -1338,7 +1338,6 @@ function renderPackages(){
     const win=!!pm.id&&pm.id===p['Package_ID'];
     const sel=win;
     const upg=win&&over;
-    const mod=!win&&!!state.fullPackage&&state.fullPackage!=='na'&&state.fullPackage===p['Package_ID'];
     const parts=[p['Venue']?'Venue '+p['Venue']:'',p['Catering']||'',p['Decor']?'Decor '+p['Decor']:'',
       p['Entertainment']||'',p['Photo']||''].filter(function(x){return x;}).join(' \u00b7 ');
     const priceTxt=!pr.ready?'Falta invitados':(pr.custom?('desde '+fmtMoney(pr.total)+' + Decor a definir'):fmtMoney(pr.total));
@@ -1347,13 +1346,13 @@ function renderPackages(){
     // pasa por Package_Labels.
     const lbl=camp?{name:p['Name'],tagline:p['Tagline']}:packageLabelFor(p);
     const until=camp?dateOnly(p['Valid_To']):'';
-    return '<div style="border:1px solid '+(camp?'#A8863A':(mod?'#B85C00':(upg?'#1E5C2E':(sel?'#C9A84C':'#E8E8E8'))))+';background:'+(camp?'#FFFBF2':(sel?'#FDF8EE':'#FFF'))+';padding:10px 14px;margin-bottom:8px">'+
+    return '<div style="border:1px solid '+(camp?'#A8863A':(upg?'#1E5C2E':(sel?'#C9A84C':'#E8E8E8')))+';background:'+(camp?'#FFFBF2':(sel?'#FDF8EE':'#FFF'))+';padding:10px 14px;margin-bottom:8px">'+
       '<div style="display:flex;align-items:baseline;gap:10px">'+
       (camp?'<span style="font-size:8px;letter-spacing:1.5px;text-transform:uppercase;background:#A8863A;color:#FFF;padding:2px 6px;font-weight:700">Campaign</span>':'')+
       '<span style="font-family:\'Cormorant Garamond\',serif;font-size:15px;font-weight:600">'+lbl.name+'</span>'+
       '<span style="font-size:10px;color:#888;font-style:italic;flex:1">'+(lbl.tagline||'')+'</span>'+
       '<span style="font-size:13px;font-weight:700;color:#1A1A1A">'+priceTxt+'</span>'+
-      '<button class="btn '+((mod||upg)?'btn-outline':(sel?'btn-gold':'btn-outline'))+'" style="'+(mod?'border-color:#B85C00;color:#B85C00':(upg?'border-color:#1E5C2E;color:#1E5C2E':''))+'" onclick="applyPackage(\''+p['Package_ID']+'\')">'+(mod?'Below \u00b7 reapply':(upg?'Upgraded':(sel?'Applied':'Select')))+'</button>'+
+      '<button class="btn '+(upg?'btn-outline':(sel?'btn-gold':'btn-outline'))+'" style="'+(upg?'border-color:#1E5C2E;color:#1E5C2E':'')+'" onclick="applyPackage(\''+p['Package_ID']+'\')">'+(upg?'Upgraded':(sel?'Applied':'Select'))+'</button>'+
       '</div>'+
       '<div style="font-size:10px;color:#666;letter-spacing:0.3px;margin-top:4px">'+parts+
         (until?' <span style="color:#A8863A">\u00b7 until '+until+'</span>':'')+'</div>'+
@@ -1387,6 +1386,14 @@ function renderPackageWarn(){
     let txt='POR DEBAJO DE '+esc2(String(nm||''));
     if(pm.id)txt+=' &nbsp;\u00b7&nbsp; ahora aplica '+esc2(String(pm.name||''))+', '+fmtMoney(num(disc.fp.amount));
     else txt+=' \u2014 el quote pasa a precio de lista';
+    // Cuanto deja de recibir el cliente por haber bajado. Es el numero que
+    // cierra la venta, no un dato de sistema. Decidido con James 29 nov 2026.
+    const dcap=ruleNum('package_discount','max');
+    const spct=sp?Math.min(num(sp['Discount_Pct']),dcap>0?dcap:100):0;
+    const sbase=sp?pkgCompositionPrice(sp):0;
+    const wouldBe=(isFinite(sbase)&&spct>0)?sbase*(spct/100):0;
+    const lost=wouldBe-num(disc.fp.amount);
+    if(lost>0.5)txt+=' &nbsp;\u00b7&nbsp; el cliente deja de recibir '+fmtMoney(lost);
     el.innerHTML=txt;el.style.display='block';
     return;
   }
@@ -1399,6 +1406,16 @@ function renderPackageWarn(){
   el.style.display='none';
 }
 function applyPackage(pkgId){
+  // Oprimir la misma tarjeta otra vez SUELTA el registro y con el el aviso de
+  // 'POR DEBAJO'. No toca el formulario: lo que se quita es la referencia al
+  // paquete ofrecido, no las selecciones del cliente.
+  // Decidido con James el 29 nov 2026.
+  if(state.fullPackage===pkgId){
+    state.fullPackage='na';state.packageModified=false;
+    calcTotal();
+    showToast('Paquete soltado \u2014 las selecciones quedan','info');
+    return;
+  }
   const pkg=(catalog.packages||[]).find(function(p){return p['Package_ID']===pkgId;});
   if(!pkg){showToast('Package not found','error');return;}
   state.applyingPackage=true;
