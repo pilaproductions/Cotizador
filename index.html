@@ -3285,8 +3285,10 @@ function packageMatch(){
   catalog.packages.forEach(function(pk){
     if(String(pk['Active']||'').trim().toUpperCase()!=='Y')return;
     // Entran los paquetes permanentes y las campanas con ventana abierta. El
-    // ganador es el de mayor porcentaje y aplica UNO SOLO, asi que una campana
-    // le gana a un paquete en un mes flojo, que es para lo que existe.
+    // ganador es el que le da MAS DINERO al cliente, no el de mayor porcentaje:
+    // las bases son distintas, y un 15% sobre una base chica puede dar menos que
+    // un 12% sobre una grande. Aplica UNO SOLO, asi que una campana le gana a un
+    // paquete en un mes flojo, que es para lo que existe.
     if(isCampaign(pk)){ if(!campaignOpen(pk))return; }
     else if(String(pk['Kind']||'package').trim().toLowerCase()!=='package')return;
     const types=String(pk['Event_Type']||'').toLowerCase().split(',').map(function(x){return x.trim();});
@@ -3354,7 +3356,12 @@ function computeDiscounts(){
   // carta paga lista, que es la regla cerrada.
   const pmDay=packageMatch();
   if(pmDay.id&&pmDay.pct>0&&dayPct>0){
-    disc.day.eligible=true;disc.day.pct=dayPct;disc.day.amount=pkgBase()*(dayPct/100);
+    // Sobre la composicion que disparo el match, igual que disc.fp. Antes era
+    // pkgBase() completo, asi que una campana de dos categorias descontaba el
+    // quote entero: el upgrade se cobra a lista en los dos ejes, no solo en uno.
+    // Decidido con James el 29 nov 2026.
+    const dayBase=num(pmDay.base)>0?Math.min(num(pmDay.base),pkgBase()):pkgBase();
+    disc.day.eligible=true;disc.day.pct=dayPct;disc.day.amount=dayBase*(dayPct/100);
   } else { disc.day.eligible=false;disc.day.pct=0;disc.day.amount=0;disc.day.checked=false; }
 
   // EL DESCUENTO DE PAQUETE. Ocupa el lugar que tenia el bono, para no partir
@@ -3888,7 +3895,7 @@ function renderDiscountsSummary(anchorSubtotal,appliedCat,fpAmount,manualAmount,
           'Tarifa de '+dayRateLabel(dk)+' aplicada en '+dayRateLabel(real)+'</div>');
       if(!disc.day.eligible&&dayDiscPct(dk)>0)
         rows.push('<div style="font-size:10px;color:#888;padding:0 0 6px 22px">'+
-          'Requiere paquete completo</div>');
+          'Requiere un paquete o campa\u00f1a que califique</div>');
     }
     if(state.discCapped)
       rows.push('<div style="font-size:10px;color:#E06C5A;padding:4px 0 6px 0">'+
