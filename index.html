@@ -532,7 +532,7 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
       <div class="price-row"><span class="price-label">Design &amp; Decor</span><span class="price-value" id="p-decor">—</span></div>
       <div class="price-row"><span class="price-label">Entertainment &amp; Production</span><span class="price-value" id="p-entertainment">—</span></div>
       <div class="price-row"><span class="price-label">Photo &amp; Video</span><span class="price-value" id="p-photo">—</span></div>
-      <div class="price-row" style="border-top:1px solid #444;padding-top:8px;margin-top:4px"><span class="price-label" style="color:#CCC">Subtotal (list)</span><span class="price-value" id="p-subtotal">$0</span></div>
+      <div class="price-row" style="border-top:1px solid #444;padding-top:8px;margin-top:4px"><span class="price-label" style="color:#CCC">Separately</span><span class="price-value" id="p-subtotal">$0</span></div>
     </div>
     <div>
       <div style="font-size:9px;color:#888;letter-spacing:2px;text-transform:uppercase;margin-bottom:8px">Discounts</div>
@@ -542,7 +542,7 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
         <input type="text" id="manualDiscReason" placeholder="Manual reason" oninput="onManualDiscountChange()" style="flex:1;height:28px;font-size:11px">
         <span id="manualDiscAmount" style="color:#888;font-size:12px;min-width:44px;text-align:right">-$0</span>
       </div>
-      <div class="price-row" style="border-top:1px solid #444;padding-top:8px;margin-top:4px"><span class="price-label" style="color:#CCC">Total Discounts</span><span class="price-value" style="color:#6EC98A" id="p-discounts-total">$0</span></div>
+      <div class="price-row" style="border-top:1px solid #444;padding-top:8px;margin-top:4px"><span class="price-label" style="color:#CCC">You save</span><span class="price-value" style="color:#6EC98A" id="p-discounts-total">$0</span></div>
     </div>
   </div>
 
@@ -2263,10 +2263,14 @@ async function saveAppliedDiscounts(cotNum,resNum){
     }
   });
   if(disc.fp.checked&&disc.fp.eligible&&disc.fp.amount>0){
-    const tierName={essential:'Essential',elegant:'Elegant',prestige:'Prestige',legacy:'Legacy'}[disc.fp.tier]||disc.fp.tier;
-    rows.push({'Log_ID':mkId(),'COT#':cotNum,'RES#':resNum||'','Timestamp':ts,'Category':'FullPackage',
-      'Discount_Name':'Full Package '+tierName,'Discount_Type':'full_package','Pct':disc.fp.pct,'Amount':Math.round(disc.fp.amount*100)/100,
-      'Reason':'','Source':'suggested','Active':'Y'});
+    // Se registra con el NOMBRE del paquete que la composicion satisfizo, no
+    // con un tier suelto: es lo unico que permite auditar despues por que esa
+    // cotizacion llevo ese descuento. Tipo 'package', que es el modelo nuevo;
+    // las filas viejas conservan 'full_package'.
+    rows.push({'Log_ID':mkId(),'COT#':cotNum,'RES#':resNum||'','Timestamp':ts,'Category':'Package',
+      'Discount_Name':(disc.fp.pkgName||disc.fp.pkgId||'Package'),'Discount_Type':'package',
+      'Pct':disc.fp.pct,'Amount':Math.round(disc.fp.amount*100)/100,
+      'Reason':(disc.fp.pkgId||''),'Source':'suggested','Active':'Y'});
   }
   if(disc.manual.amount>0){
     rows.push({'Log_ID':mkId(),'COT#':cotNum,'RES#':resNum||'','Timestamp':ts,'Category':'Manual',
@@ -3120,6 +3124,130 @@ function setPhotoPlanInternal(bundle){
 }
 
 
+// ── MODELO DE DESCUENTO POR PAQUETE (29 nov 2026) ──────────────────────────
+// El descuento ya no sale de cinco tarifas por categoria: sale del PAQUETE que
+// la composicion satisface, leyendo Packages.Discount_Pct. Decidido con James,
+// ver claude/Decisiones_Modelo_Descuento_Paquete.md.
+//
+// Se gana por lo que el cliente se lleva, no por el camino que uso para armarlo:
+// quien compone a mano el contenido de un paquete paga lo mismo que quien lo
+// eligio en el paso 2. Dos cotizaciones con contenido identico no pueden costar
+// distinto, porque eso no se puede explicar frente al cliente.
+//
+// "Igual o por encima" se mide con el PRECIO DEL CATALOGO, no con una escalera
+// escrita en el codigo: si lo que el cliente tiene en una categoria cuesta tanto
+// o mas que lo que el paquete pide en esa categoria, esa categoria esta
+// satisfecha. Una sola regla para las cinco, y si manana cambia un precio el
+// orden se acomoda solo. Subir o agregar conserva el descuento; bajar en una
+// sola categoria lo pierde.
+const PKG_CATS=[['venue','Venue'],['catering','Catering'],['decor','Decor'],
+                ['entertainment','Entertainment'],['photo','Photo']];
+const PKG_CAT_LABEL={venue:'Venue',catering:'Catering',decor:'Decor',
+                     entertainment:'Entertainment',photo:'Photo & Video'};
+
+// La base del descuento de paquete: las cinco anclas SIN add-ons. Un extra suma
+// al total pero nunca infla la base de ningun descuento.
+function pkgBase(){
+  const p=state.prices;
+  return (p.venue||0)
+    +((p.catering||0)-addonsTotal('catering'))
+    +((p.decor||0)-addonsTotal('decor'))
+    +((p.entertainment||0)-addonsTotal('entertainment'))
+    +((p.photo||0)-addonsTotal('photo'));
+}
+// Lo que el cliente tiene hoy en una categoria, sin add-ons.
+function catAnchor(cat){
+  const v=num((state.prices||{})[cat]);
+  return (cat==='venue')?v:(v-addonsTotal(cat));
+}
+// Las dos lineas de sonido se identifican por precio, no por su clave, que no
+// es estable: la mas barata es Sound System, la otra Sound & Lighting.
+function soundKeyByName(name){
+  const m=SOUND_PRICES||{}, keys=Object.keys(m);
+  if(!keys.length)return '';
+  keys.sort(function(a,b){return num(m[a])-num(m[b]);});
+  return /light/i.test(String(name))?keys[keys.length-1]:keys[0];
+}
+// Cuanto vale hoy, en dolares y para los invitados de ESTA cotizacion, lo que
+// una celda de composicion de Packages pide. Celda vacia = no pide nada ahi.
+function pkgCellPrice(cat,val){
+  const v=String(val==null?'':val).trim(); if(!v)return 0;
+  const t=v.toLowerCase(), TB=state.numTables||0, G=state.numGuests||0;
+  if(cat==='venue')return num(((VENUE_PRICES||{})[t]||{})[state.guestRange]);
+  if(cat==='catering'){
+    // "Collection Prestige" y "Classic International" -> la ultima palabra es
+    // la clave con la que el cotizador guarda el plan.
+    return num((CATERING_PPX||{})[t.split(/\s+/).pop()])*G;
+  }
+  if(cat==='decor'){
+    // Decor Legacy es precio a medida: ninguna composicion lo satisface sola.
+    if(t==='legacy')return Infinity;
+    const h=(HONOR_PRICES||{})[t]||{}, c=(CP_PPM||{})[t]||{};
+    const hp=num(h.flowers)||num(h.balloons)||0;
+    const cp=num(c.flowers)||num(c.balloons)||num(c.others)||0;
+    return hp+(num((DINING_PPM||{})[t])*TB)+(cp*TB)+num((EXTRAS_PRICE||{})[t]);
+  }
+  if(cat==='entertainment'){
+    if(/sound/i.test(t))return num((SOUND_PRICES||{})[soundKeyByName(t)]);
+    return num((ENT_PRICES||{})[t]);
+  }
+  if(cat==='photo')return num(photoBundleListPrice(t));
+  return 0;
+}
+// Lo que cuesta la composicion DEL PAQUETE, no la del cliente. Es la base del
+// descuento, y la distincion importa: subir una division conserva el descuento
+// pero la diferencia se cobra a precio de lista. Si la base fuera el ancla del
+// cliente, la mejora tambien se llevaria el porcentaje y eso no es lo decidido.
+function pkgCompositionPrice(pk){
+  let t=0;
+  PKG_CATS.forEach(function(c){
+    const v=pkgCellPrice(c[0],pk[c[1]]);
+    if(isFinite(v))t+=v;
+  });
+  return t;
+}
+function pkgLevelOf(pk){
+  const id=String(pk['Package_ID']||'').toUpperCase();
+  if(id.slice(-8)==='-PREMIER')return 'SIGNATURE';
+  if(id.slice(-8)==='-CLASSIC')return 'CLASSIC';
+  return '';
+}
+// Devuelve el mejor paquete que la composicion satisface, y ademas el mas
+// cercano de los que NO, para poder decirle al cliente que le falta. Eso ultimo
+// es lo que convierte el aviso en herramienta de venta en vez de un cartel.
+function packageMatch(){
+  const out={id:'',name:'',pct:0,level:'',base:0,near:null};
+  if(!catalog.loaded||!Array.isArray(catalog.packages))return out;
+  const et=String(state.eventType||'').toLowerCase();
+  let best=null, near=null;
+  catalog.packages.forEach(function(pk){
+    if(String(pk['Active']||'').trim().toUpperCase()!=='Y')return;
+    if(String(pk['Kind']||'package').trim().toLowerCase()!=='package')return;
+    const types=String(pk['Event_Type']||'').toLowerCase().split(',').map(function(x){return x.trim();});
+    if(types.indexOf('all')===-1&&types.indexOf(et)===-1)return;
+    const miss=[];
+    PKG_CATS.forEach(function(c){
+      const need=pkgCellPrice(c[0],pk[c[1]]);
+      if(need<=0)return;
+      if(catAnchor(c[0])+0.5<need)miss.push(PKG_CAT_LABEL[c[0]]);
+    });
+    const pct=num(pk['Discount_Pct']);
+    if(!miss.length){
+      if(!best||pct>best.pct)
+        best={id:pk['Package_ID'],name:pk['Name'],pct:pct,level:pkgLevelOf(pk),
+              base:pkgCompositionPrice(pk)};
+    }else if(pct>0){
+      // El mas cercano: el que le falta menos y, a igualdad, el que mas da.
+      if(!near||miss.length<near.miss.length||(miss.length===near.miss.length&&pct>near.pct))
+        near={id:pk['Package_ID'],name:pk['Name'],pct:pct,miss:miss,
+              base:pkgCompositionPrice(pk)};
+    }
+  });
+  if(best){out.id=best.id;out.name=best.name;out.pct=best.pct;out.level=best.level;out.base=best.base;}
+  out.near=near;
+  return out;
+}
+
 // ── TOTAL CALC ─────────────────────────────────────────────
 // Computes eligibility, %, and $ amount for every discount source, using ANCHOR
 // prices in state.prices (which now hold anchor, not net). Respects the user's
@@ -3136,91 +3264,42 @@ function computeDiscounts(){
   disc.day.eligible=false;disc.day.pct=0;disc.day.amount=0;
   ['venue','catering','decor','entertainment','photo'].forEach(k=>{disc[k].eligible=false;disc[k].pct=0;disc[k].amount=0;});
 
-  // VENUE — Prestige only; % by range from Service_Catalog (VEN-PRE-<range>).
-  if(!isExt && vt==='prestige' && state.guestRange){
-    const rangeCode={extra_small:'XS',small:'S',medium:'M',large:'L'}[state.guestRange];
-    const pct=catDiscPct('VEN-PRE-'+rangeCode);
-    if(pct>0){disc.venue.eligible=true;disc.venue.pct=pct;disc.venue.amount=(p.venue||0)*(pct/100);}
-  }
-
-  // CATERING — Collection Elegant/Prestige + Legacy.
-  if(cLine==='collection' && ['elegant','prestige'].includes(cPlan)){
-    const pct=catDiscPct('CAT-COL-'+({elegant:'ELE',prestige:'PRE'}[cPlan]));
-    // Base EXCLUYE add-ons, igual que en las otras categorias.
-    const catBase=(p.catering||0)-addonsTotal('catering');
-    if(pct>0){disc.catering.eligible=true;disc.catering.pct=pct;disc.catering.amount=catBase*(pct/100);}
-  } else if(cLine==='legacy'){
-    const pct=catDiscPct('CAT-LEG');
-    const catBase=(p.catering||0)-addonsTotal('catering');
-    if(pct>0){disc.catering.eligible=true;disc.catering.pct=pct;disc.catering.amount=catBase*(pct/100);}
-  }
-
-  // DECOR — only if FULL DECOR (all 4 subdivisions present); % by LOWEST tier.
-  const decorTiers=getDecorSubdivisionTiers();
-  if(decorTiers.full){
-    const lt=lowestTier(decorTiers.tiers);
-    // % from Business_Rules.decor_full_discount (Essential=0; Legacy has no
-    // discount — it is a manual custom price).
-    const pct=rulePct('decor_full_discount',lt);
-    // Base EXCLUYE add-ons: los extras nunca inflan el descuento de categoria.
-    const decBase=(p.decor||0)-addonsTotal('decor');
-    if(pct>0){disc.decor.eligible=true;disc.decor.pct=pct;disc.decor.amount=decBase*(pct/100);}
-  }
-
-  // ENTERTAINMENT — Collection plan (not sound-only); % from catalog by tier.
-  // Base EXCLUDES add-ons: extras never inflate the category discount.
-  if(entVal){
-    const pct=catDiscPct('ENT-'+({essential:'ESS',elegant:'ELE',prestige:'PRE',legacy:'LEG'}[entVal]));
-    const entBase=(p.entertainment||0)-addonsTotal('entertainment');
-    if(pct>0){disc.entertainment.eligible=true;disc.entertainment.pct=pct;disc.entertainment.amount=entBase*(pct/100);}
-  }
-
-  // PHOTO — only if FULL PHOTO bundle; % by photo plan tier.
-  if(state.photoPlan && state.photoPlan!=='na'){
-    // % from Business_Rules.photo_bundle_discount (Essential=0).
-    // Base EXCLUDES add-ons: extras never inflate the category discount.
-    const pct=photoDiscPct(state.photoPlan);
-    const photoBaseNoAddons=(p.photo||0)-addonsTotal('photo');
-    if(pct>0){disc.photo.eligible=true;disc.photo.pct=pct;disc.photo.amount=photoBaseNoAddons*(pct/100);}
-  }
-
-  // LOS CINCO DESCUENTOS DE CATEGORIA SOLO EXISTEN CON PAQUETE COMPLETO.
-  // Antes quedaban elegibles por el solo hecho de tener un porcentaje mayor que
-  // cero, y ademas nunca se activaban: renderCategoryDiscountChecks() oculto los
-  // checks y toggleCatDiscount() quedo sin una sola llamada en todo el archivo,
-  // asi que ninguna cotizacion los aplicaba y todo salia a precio de lista.
-  // Ahora se condicionan al full y se aplican automaticamente, que es la regla
-  // cerrada: los descuentos de categoria solo existen si el cliente toma el
-  // paquete completo; a la carta paga lista.
-  const catElig=fullPackageEligible();
+  // Los cinco descuentos por categoria quedan en CERO. El descuento vive ahora
+  // en el paquete: una sola cifra, calculada sobre la composicion completa. Las
+  // tarifas por categoria de Service_Catalog y decor_full_discount dejan de
+  // mover el precio; se conservan en la hoja como historia del modelo anterior.
   ['venue','catering','decor','entertainment','photo'].forEach(function(k){
-    if(!catElig.eligible){disc[k].eligible=false;disc[k].pct=0;disc[k].amount=0;}
-    disc[k].checked=disc[k].eligible;
+    disc[k].eligible=false;disc[k].pct=0;disc[k].amount=0;disc[k].checked=false;
   });
 
   // TARIFA DE DIA — solo con paquete full, igual que el bono.
   const dayKey=effectiveDayRate();
   const dayPct=dayDiscPct(dayKey);
   disc.day.key=dayKey;
-  const dayElig=fullPackageEligible();
-  if(dayElig.eligible&&dayPct>0){
-    const dayBase=(p.venue||0)+((p.catering||0)-addonsTotal('catering'))+((p.decor||0)-addonsTotal('decor'))
-      +((p.entertainment||0)-addonsTotal('entertainment'))
-      +((p.photo||0)-addonsTotal('photo'));
-    disc.day.eligible=true;disc.day.pct=dayPct;disc.day.amount=dayBase*(dayPct/100);
+  // La tarifa de dia sigue siendo un eje aparte, pero su condicion ya no es la
+  // plantilla de cinco categorias: es haber calificado para un paquete. A la
+  // carta paga lista, que es la regla cerrada.
+  const pmDay=packageMatch();
+  if(pmDay.id&&pmDay.pct>0&&dayPct>0){
+    disc.day.eligible=true;disc.day.pct=dayPct;disc.day.amount=pkgBase()*(dayPct/100);
   } else { disc.day.eligible=false;disc.day.pct=0;disc.day.amount=0;disc.day.checked=false; }
 
-  // FULL PACKAGE — eligibility = 5 categories with qualifying plans.
-  const elig=fullPackageEligible();
-  disc.fp.eligible=elig.eligible;
-  disc.fp.tier=elig.tier;
-  if(elig.eligible){
-    disc.fp.pct=fpBonusPct(elig.tier);
-    // Bonus base EXCLUDES add-ons (extras don't affect Full Package).
-    const fpBase=(p.venue||0)+((p.catering||0)-addonsTotal('catering'))+((p.decor||0)-addonsTotal('decor'))
-      +((p.entertainment||0)-addonsTotal('entertainment'))
-      +((p.photo||0)-addonsTotal('photo'));
-    disc.fp.amount=fpBase*(disc.fp.pct/100);
+  // EL DESCUENTO DE PAQUETE. Ocupa el lugar que tenia el bono, para no partir
+  // el guardado ni Applied_Discounts: lo que antes era "bono de paquete
+  // completo" ahora ES el descuento, y sale de Packages.Discount_Pct del mejor
+  // paquete que la composicion satisface. Techo duro en package_discount.max.
+  const pm=packageMatch();
+  state.pkgMatch=pm;
+  disc.fp.eligible=!!(pm.id&&pm.pct>0);
+  disc.fp.tier=pm.level||'';
+  disc.fp.pkgId=pm.id||'';
+  disc.fp.pkgName=pm.name||'';
+  if(disc.fp.eligible){
+    const cap=ruleNum('package_discount','max');
+    disc.fp.pct=(cap>0)?Math.min(pm.pct,cap):pm.pct;
+    // Sobre la composicion del paquete. Nunca mas que lo que el cliente lleva.
+    disc.fp.amount=Math.min(num(pm.base),pkgBase())*(disc.fp.pct/100);
+    disc.fp.checked=true;
   } else { disc.fp.pct=0; disc.fp.amount=0; disc.fp.checked=false; }
 
   // MANUAL wildcard — % on anchor total.
@@ -3621,28 +3700,43 @@ function toggleFullPackage(checked){ disc.fp.checked=checked; calcTotal(); }
 function onDayDiscCheck(el){ disc.day.checked=!!el.checked; markEdited(); calcTotal(); }
 function onManualDiscountChange(){ calcTotal(); }
 
-// Block 3 — Full Package eligibility indicator (semaphore).
+// Bloque 3 — el semaforo del paquete.
+//
+// Leia el modelo viejo: "Full Package: 4/5 categories" contra una plantilla
+// fija. Con el motor nuevo eso se contradecia con el paso 5, que si aplicaba el
+// descuento del Classic — el cliente podia ver "no califica" arriba y un
+// descuento abajo. Ahora lee el mismo packageMatch() que el precio.
+//
+// Y aqui tampoco va el porcentaje: lo que se muestra es el nombre del paquete y
+// el ahorro en dolares. Esta pantalla la ve el cliente en la Cozyla.
 function renderFullPackageIndicator(){
   const el=document.getElementById('fullPackageIndicator');if(!el)return;
-  const elig=fullPackageEligible();
-  if(elig.eligible){
-    const tierName={essential:'Essential',elegant:'Elegant',prestige:'Prestige',legacy:'Legacy'}[elig.tier]||elig.tier;
-    const pct=fpBonusPct(elig.tier);
-    el.innerHTML=`<div style="color:#6EC98A;font-size:11px;padding:6px 0">&#x2713; Full Package eligible — <strong>${tierName}</strong> · Bonus ${pct}%</div>`;
+  const pm=(typeof packageMatch==='function')?packageMatch():{};
+  const sub=(state.prices.venue||0)+(state.prices.catering||0)+(state.prices.decor||0)
+    +(state.prices.entertainment||0)+(state.prices.photo||0);
+  if(pm.id&&pm.pct>0){
+    const amt=Math.min(num(pm.base),pkgBase())*(pm.pct/100);
+    el.innerHTML='<div style="color:#6EC98A;font-size:11px;padding:6px 0">&#x2713; '+
+      esc2(pm.name)+' &nbsp;&middot;&nbsp; you save <strong>'+fmtMoney(amt)+'</strong></div>';
+    return;
+  }
+  if(!sub){ el.innerHTML=''; return; }
+  const nr=pm.near;
+  if(nr&&nr.miss&&nr.miss.length<=2&&nr.pct>0){
+    el.innerHTML='<div style="color:#C9A84C;font-size:11px;padding:6px 0">Add '+
+      esc2(nr.miss.join(' and '))+' to reach <strong>'+esc2(nr.name)+'</strong> &nbsp;&middot;&nbsp; save '+
+      fmtMoney(num(nr.base)*(nr.pct/100))+'</div>';
   } else {
-    const m=elig.missing||{};
-    const miss=[];
-    if(!m.venueOK)miss.push('Venue');
-    if(!m.cateringOK)miss.push('Catering (Collection/Legacy)');
-    if(!m.decorOK)miss.push('Full Decor');
-    if(!m.entOK)miss.push('Entertainment');
-    if(!m.photoOK)miss.push('Photo');
-    const have=5-miss.length;
-    el.innerHTML=`<div style="color:#999;font-size:11px;padding:6px 0">Full Package: ${have}/5 categories · Missing: ${miss.join(', ')||'—'}</div>`;
+    el.innerHTML='<div style="color:#999;font-size:11px;padding:6px 0">'+
+      'This selection does not match a package</div>';
   }
 }
 
 // Final discounts summary block (Blocks 9-11) — mockup layout.
+// Los nombres de paquete y de categoria salen de la hoja, asi que se escapan
+// antes de entrar al HTML.
+function esc2(x){return String(x==null?'':x).replace(/[&<>"]/g,function(c){
+  return ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'})[c];});}
 function renderDiscountsSummary(anchorSubtotal,appliedCat,fpAmount,manualAmount,totalDiscounts,calculated,final){
   const p=state.prices;
   // Price summary rows
@@ -3653,23 +3747,41 @@ function renderDiscountsSummary(anchorSubtotal,appliedCat,fpAmount,manualAmount,
     const rows=[];
     const catLabels={venue:'Venue',catering:'Catering',decor:'Decor',entertainment:'Entertainment',photo:'Photo'};
 
-    // Los cinco descuentos de categoria se aplican solos cuando hay paquete
-    // completo, asi que van como lineas de solo lectura con su monto.
-    ['venue','catering','decor','entertainment','photo'].forEach(function(k){
-      const dc=disc[k];
-      if(!dc.eligible||!dc.amount)return;
+    // UNA SOLA LINEA, Y SIN PORCENTAJE.
+    //
+    // El descuento vive en el paquete, asi que no hay cinco lineas que mostrar.
+    // Y el cliente no ve el porcentaje a proposito: un porcentaje visible se
+    // convierte en el piso de la negociacion — deja de negociar desde la lista
+    // y empieza a negociar desde el descuento. Lo que ve es el precio del
+    // paquete contra lo que costaria por separado. Es una comparacion entre dos
+    // formas de comprar lo mismo, no una concesion.
+    // Decidido con James el 29 nov 2026.
+    const pmv=state.pkgMatch||{};
+    if(disc.fp.eligible&&disc.fp.amount>0){
       rows.push('<div style="display:flex;align-items:center;gap:6px;padding:4px 0">'+
         '<span style="width:13px;text-align:center;color:#6EC98A">\u2713</span>'+
-        // Este span no traia color y heredaba el del body (#1A1A1A) sobre el
-        // fondo oscuro del bloque de precios: texto negro sobre negro. Solo se
-        // veian el chulo y el monto, que si tienen color propio.
-        '<span style="flex:1;font-size:11px;color:#CCC">'+catLabels[k]+' \u2014 '+(Math.round(dc.pct*100)/100)+'%</span>'+
-        '<span style="color:#6EC98A;font-size:12px;min-width:62px;text-align:right">-'+fmtMoney(dc.amount)+'</span></div>');
-    });
-    if(appliedCat)
-      rows.push('<div style="font-size:10px;color:#888;padding:0 0 6px 19px">'+
-        'Descuentos de categor\u00eda \u2014 aplican por tomar el paquete completo</div>');
-    
+        '<span style="flex:1;font-size:11px;color:#CCC">'+esc2(pmv.name||'Package')+'</span>'+
+        '<span style="color:#6EC98A;font-size:12px;min-width:62px;text-align:right">-'+fmtMoney(disc.fp.amount)+'</span></div>');
+      // Si mejoro alguna division, la diferencia no lleva descuento y hay que
+      // decirlo: el cliente tiene que entender por que el ahorro no subio.
+      if(pkgBase()>num(pmv.base)+0.5)
+        rows.push('<div style="font-size:10px;color:#888;padding:0 0 6px 19px">'+
+          'Upgrades beyond the package are charged at list price</div>');
+    } else if(anchorSubtotal>0){
+      rows.push('<div style="font-size:10px;color:#888;padding:4px 0 2px 19px">'+
+        'This selection does not qualify for a package discount</div>');
+      // El aviso de lo que falta es lo que lo vuelve herramienta de venta en
+      // vez de un cartel de "no". Solo con una o dos categorias faltando: con
+      // tres o mas ya no es un empujon, es otro paquete.
+      const nr=pmv.near;
+      if(nr&&nr.miss&&nr.miss.length<=2&&nr.pct>0){
+        const save=num(nr.base)*(nr.pct/100);
+        rows.push('<div style="font-size:10px;color:#C9A84C;padding:0 0 6px 19px">'+
+          'Add '+esc2(nr.miss.join(' and '))+' \u2192 '+esc2(nr.name)+
+          ', save '+fmtMoney(save)+'</div>');
+      }
+    }
+
     // Fila de TARIFA DE DIA. El select arranca con el dia real de la fecha y se
     // puede subir a mano; el % siempre sale de Business_Rules.day_discount.
     const dk=effectiveDayRate();
@@ -4399,8 +4511,9 @@ function buildDiscountDetail(){
     detail.day={amt:Math.round(disc.day.amount),pct:disc.day.pct,reason:(dayName||'Day')+' Rate '+disc.day.pct+'%'};
   }
   if(disc.fp.checked&&disc.fp.eligible&&disc.fp.amount>0){
-    const tierName={essential:'Essential',elegant:'Elegant',prestige:'Prestige',legacy:'Legacy'}[disc.fp.tier]||disc.fp.tier;
-    detail.fp={amt:Math.round(disc.fp.amount),pct:disc.fp.pct,reason:'Full Package '+tierName+' '+disc.fp.pct+'%'};
+    // En el documento el cliente ve el NOMBRE del paquete, sin porcentaje.
+    detail.fp={amt:Math.round(disc.fp.amount),pct:disc.fp.pct,
+               reason:(disc.fp.pkgName||'Package')};
   }
   if(disc.manual.amount>0){
     // 'named' decide si sale con nombre propio en el documento: solo cuando le
