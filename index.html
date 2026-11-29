@@ -2995,12 +2995,14 @@ function updateEntDiscounts(){
   // otherwise sound-only. Discounts handled by computeDiscounts().
   const soundVal=document.getElementById('soundPlan').value;
   const entVal=document.getElementById('entPlan').value;
-  const isExternal=state.isExternalEvent;
+  // Entertainment SI se cobra en evento externo. Es una de las tres categorias
+  // de Pilab que existen para vender fuera del salon, junto con Decor y Photo,
+  // y ninguna de esas dos tenia este candado. Solo Venue se va a $0 en externo,
+  // porque el salon no se alquila. Antes un evento externo con DJ Legacy salia
+  // con el DJ gratis: $2,600 que desaparecian de la cotizacion.
   let price=0;
-  if(!isExternal){
-    if(entVal){ price=ENT_PRICES[entVal]||0; }         // plan includes sound
-    else if(soundVal){ price=SOUND_PRICES[soundVal]||0; } // sound only
-  }
+  if(entVal){ price=ENT_PRICES[entVal]||0; }         // plan includes sound
+  else if(soundVal){ price=SOUND_PRICES[soundVal]||0; } // sound only
   state.prices.entertainment=price;
   // NOTE: the block header is NOT written here. calcTotal() sets it using
   // p.entertainment AFTER add-ons are added, so writing it here would show the
