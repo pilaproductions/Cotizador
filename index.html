@@ -1094,6 +1094,31 @@ function cateringKeysFromLevel(level){
   });
   return out;
 }
+// El ancla de Catering es precio por persona por invitados. Vive aqui porque
+// calcTotal() tiene que poder recalcularla: antes solo se escribia en
+// onCateringPlanChange(), y calcTotal le sumaba los add-ons encima UNA VEZ POR
+// RECALCULO. Cada tecla acumulaba, asi que un plato extra de $350 llegaba a
+// miles y no bajaba ni borrando el extra. Las otras cuatro categorias ya
+// recalculaban su ancla antes de sumar; Catering era la unica que no.
+function cateringBasePrice(){
+  const plan=(document.getElementById('cateringPlan')||{}).value||'';
+  return plan?((CATERING_PPX[plan]||0)*(state.numGuests||0)):0;
+}
+// Las filas por mesa y por invitado se recalculan cuando cambian los invitados,
+// salvo que el vendedor haya escrito un valor encima (auto=false) o que vengan
+// incluidas en un bundle.
+function recalcAutoAddons(){
+  ['entertainment','photo','decor','catering'].forEach(function(d){
+    (state.addons[d]||[]).forEach(function(r){
+      if(r.auto===false||r.included||!r.addonId)return;
+      const a=(catalog.addons||[]).find(function(x){return String(x['Addon_ID'])===String(r.addonId);});
+      if(!a)return;
+      const mode=String(a['Price_Mode']||'fixed').toLowerCase();
+      if(mode==='per_table'||mode==='per_guest')r.price=addonPrice(r.addonId);
+    });
+    if(typeof renderAddons==='function')renderAddons(d);
+  });
+}
 function addonPrice(addonId){
   const a=(catalog.addons||[]).find(function(x){return x['Addon_ID']===addonId;});
   if(!a)return 0;
@@ -2343,6 +2368,7 @@ function onGuestsChange(){
   clearErr('numGuests');
   // Update auto table displays
   updateAutoTables();
+  recalcAutoAddons();
   updateCateringTrays();calcVenuePrice();calcTotal();
 }
 
@@ -2572,7 +2598,7 @@ function updateCateringRules(){
 
 function onCateringPlanChange(){markEdited();
   const plan=document.getElementById('cateringPlan').value;
-  const price=plan?(CATERING_PPX[plan]||0)*state.numGuests:0;
+  const price=cateringBasePrice();
   state.prices.catering=price;
   // El renglon de rango y orden de cocina solo se redibujaba al cambiar los
   // invitados, asi que al cambiar de plan se quedaba con el texto del anterior.
@@ -2712,7 +2738,12 @@ function updateCateringTrays(){
 function setDecorPlan(tier,btn){markEdited();
   document.querySelectorAll('#decorTierBtns .tier-btn').forEach(b=>b.classList.remove('active'));
   btn.classList.add('active');
+  // Cambiar de plan suelta los add-ons de Decor, igual que ya hacia Photo: los
+  // que traia el plan anterior no son los del nuevo. Solo en el cambio manual,
+  // nunca al cargar una cotizacion guardada.
+  state.addons.decor=[];
   setDecorPlanInternal(tier,false);
+  renderAddons('decor');
 }
 
 function onDecorHonorTierChange(){markEdited();releasePlan('decor');
@@ -3341,20 +3372,22 @@ function renderDecorAddonQuota(st){
   if(!el)return;
   const t=decorAddonTier();
   if(!t){
-    el.innerHTML='<span style="color:#999">Sin la subdivisi\u00f3n Add-Ons no hay cupo: cada pieza se cobra a precio de lista.</span>';
+    el.innerHTML='<span style="color:#999">No Add-Ons subdivision selected \u2014 every piece is charged at list price.</span>';
     return;
   }
   if(t==='legacy'){
-    el.innerHTML='<span style="color:#A8863A">Legacy: sin cupo, las piezas se definen y se cobran a mano.</span>';
+    el.innerHTML='<span style="color:#A8863A">Legacy \u2014 no set allowance. The pieces are defined with the design chosen for the event and quoted individually.</span>';
     return;
   }
   const full=ruleNum('decor_allowance','addons_'+t);
   const n=decorSubsChosen(), at=ruleNum('decor_allowance','addons_full_at_divisions')||3;
-  let txt='<b>'+st.allow+'</b> incluidas';
-  if(st.used)txt+=', <b>'+st.used+'</b> adelantada(s) aqu\u00ed';
-  txt+=' <span style="color:#888">\u00b7 las dem\u00e1s se eligen en la reuni\u00f3n de dise\u00f1o</span>';
-  if(st.allow<full)txt+='<br><span style="color:#8A5A2B">'+n+' de '+at+' subdivisiones elegidas; con las tres el cupo llega a '+full+'</span>';
-  if(st.used>st.allow)txt+='<br><span style="color:#B23B3B">'+(st.used-st.allow)+' pasada(s) del cupo, se cobran</span>';
+  // El numero es lo que se vende: cuantas entran, no cuales. Las piezas se
+  // eligen despues, en la reunion de diseno.
+  let txt='<b>'+st.allow+'</b> add-on'+(st.allow===1?'':'s')+' included';
+  if(st.used)txt+=', <b>'+st.used+'</b> picked here';
+  txt+=' <span style="color:#888">\u00b7 the rest are chosen at the design meeting</span>';
+  if(st.allow<full)txt+='<br><span style="color:#8A5A2B">'+n+' of '+at+' subdivisions chosen \u2014 with all three the allowance reaches '+full+'</span>';
+  if(st.used>st.allow)txt+='<br><span style="color:#B23B3B">'+(st.used-st.allow)+' over the allowance \u2014 charged</span>';
   // La lista de lo que el cupo puede cubrir. Es para mostrarsela al cliente en
   // la venta; la eleccion real ocurre despues, en la reunion de diseno.
   const ti=DEC_TIER_ORDER.indexOf(t);
@@ -3368,8 +3401,8 @@ function renderDecorAddonQuota(st){
   const chips=function(arr,color){
     return arr.map(function(x){return '<span style="display:inline-block;background:#1e1e1e;border:1px solid #333;color:'+color+';padding:1px 7px;margin:2px 3px 0 0;font-size:10px">'+x+'</span>';}).join('');
   };
-  if(inT.length)txt+='<div style="margin-top:5px"><span style="color:#777;font-size:10px">Puede elegir entre:</span><br>'+chips(inT,'#CFCFCF')+'</div>';
-  if(up.length)txt+='<div style="margin-top:4px"><span style="color:#777;font-size:10px">De tier superior, con costo:</span><br>'+chips(up,'#C9A84C')+'</div>';
+  if(inT.length)txt+='<div style="margin-top:5px"><span style="color:#777;font-size:10px">Can be chosen from:</span><br>'+chips(inT,'#CFCFCF')+'</div>';
+  if(up.length)txt+='<div style="margin-top:4px"><span style="color:#777;font-size:10px">From a higher tier, at a price:</span><br>'+chips(up,'#C9A84C')+'</div>';
   el.innerHTML=txt;
 }
 
@@ -3462,6 +3495,9 @@ function renderAddons(division){
   const rows=state.addons[division].map(row=>{
     const opts=['<option value="">— add-on —</option>'].concat(avail.map(a=>`<option value="${a['Addon_ID']}" ${row.addonId==a['Addon_ID']?'selected':''}>${addonOptLabel(a)}</option>`)).join('');
     const typeField=row.requiresType?`<input type="text" placeholder="type" value="${row.type||''}" oninput="onAddonType('${division}','${row.id}',this.value)" style="width:90px;height:26px;font-size:11px">`:'';
+    // Un add-on incluido no se escribe: ya va en $0 dentro del plan. El campo
+    // de precio seguia ahi, el vendedor escribia un valor y no sumaba nada.
+    const inc=(row.included===true)||(isDec&&(st.map[row.id]||'')==='included');
     let badge='';
     if(isDec){
       const b=DEC_BADGE[st.map[row.id]||''];
@@ -3470,7 +3506,9 @@ function renderAddons(division){
     return `<div style="display:flex;align-items:center;gap:6px;margin-bottom:4px">
       <select onchange="onAddonSelect('${division}','${row.id}',this.value)" style="flex:1;height:26px;font-size:11px">${opts}</select>
       ${typeField}${badge}
-      <input type="number" placeholder="$" value="${row.price||''}" oninput="onAddonPrice('${division}','${row.id}',this.value)" style="width:70px;height:26px;font-size:11px;text-align:right">
+      ${inc
+        ? `<span style="width:70px;height:26px;line-height:26px;font-size:10px;text-align:right;color:#6EC98A;font-weight:600">Included</span>`
+        : `<input type="number" placeholder="$" value="${row.price||''}" oninput="onAddonPrice('${division}','${row.id}',this.value)" style="width:70px;height:26px;font-size:11px;text-align:right">`}
       <button onclick="removeAddonRow('${division}','${row.id}')" style="width:24px;height:26px;background:#3a1a1a;color:#c88;border:none;border-radius:4px;cursor:pointer">✕</button>
     </div>`;
   }).join('');
@@ -3505,6 +3543,9 @@ function calcTotal(){
       if(shootTier)photoBase+=(catalog.PHOTO.sho||{})[shootTier]||0;
     }
     p.photo=photoBase;
+    // El ancla de Catering se recalcula igual que las otras cuatro ANTES de
+    // sumarle los add-ons. Sin esta linea la suma se acumulaba en cada recalculo.
+    p.catering=cateringBasePrice();
     // add-ons (manual price) add to their category anchor
     p.entertainment+=addonsTotal('entertainment');
     p.photo+=addonsTotal('photo');
@@ -3868,6 +3909,11 @@ async function resetForm(){
   ['honor-price','dining-price','cp-price','extras-price','decorAddonsTotal'].forEach(id=>{const el=document.getElementById(id);if(el)el.textContent='';});
   document.querySelectorAll('#decorTierBtns .tier-btn').forEach(b=>b.disabled=false);
   document.querySelectorAll('#photoTierBtns .tier-btn').forEach(b=>b.disabled=false);
+  // Los add-ons sobrevivian a una cotizacion nueva y se seguian sumando.
+  state.addons={entertainment:[],photo:[],decor:[],catering:[]};
+  ['entertainment','photo','decor','catering'].forEach(function(d){
+    if(typeof renderAddons==='function')renderAddons(d);
+  });
   showLoading('Preparing new quotation...');
   await loadAllQuotations();await generateCotNumber();
   state.createdDate='';state.publicToken='';
