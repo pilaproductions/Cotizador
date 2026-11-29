@@ -1084,7 +1084,19 @@ function labelVenueTierOptions(){
 // ── PAQUETES ────────────────────────────────────────────────────────────────
 // Un paquete define, por division, el nivel que trae. La composicion de cada
 // nivel vive en Package_Levels. Nada escrito en codigo.
-function pkgLevels(division,level){return (catalog.packageLevels||{})[division+'|'+level]||[];}
+// Package_Levels tiene las claves capitalizadas ('Photo|Elegant') y
+// PKG-PIL-ELE guarda sus niveles en minuscula ('elegant'), asi que la
+// busqueda exacta fallaba: rows quedaba vacio, se limpiaban los tres selects
+// de Photo y aparecia un precio sin nada seleccionado. Se intenta exacto y
+// despues sin distinguir mayusculas. Corregido con James el 29 nov 2026.
+function pkgLevels(division,level){
+  const m=catalog.packageLevels||{};
+  const k=division+'|'+level;
+  if(m[k])return m[k];
+  const lk=String(k).toLowerCase();
+  const hit=Object.keys(m).find(function(x){return x.toLowerCase()===lk;});
+  return hit?m[hit]:[];
+}
 function cateringKeysFromLevel(level){
   const out={line:'',plan:''};
   pkgLevels('Catering',level).forEach(function(r){
@@ -1470,31 +1482,7 @@ function currentComposition(){
     'photo:Photo Shoot':tierRank(val('photoShootPlan'))
   };
 }
-function compareToPackage(pkg){
-  const b=packageBaseline(pkg), c=currentComposition();
-  let up=false; const below=[];
-  // Se recorre la union: agregar una division que el paquete NO trae tambien es
-  // un upgrade (mas valor, se cobra a lista).
-  const keys={};Object.keys(b).forEach(function(k){keys[k]=1;});Object.keys(c).forEach(function(k){keys[k]=1;});
-  Object.keys(keys).forEach(function(k){
-    const want=b[k]||0, got=c[k]||0;
-    if(got<want)below.push(k.replace('decor:','Decor ').replace('photo:','Photo '));
-    else if(got>want)up=true;
-  });
-  return {below:below,upgrade:up&&below.length===0,equal:!up&&below.length===0};
-}
 // El paquete mas alto que cabe entero dentro de la composicion actual
-function suggestPackage(){
-  let best=null,bestScore=-1;
-  packagesForEvent().forEach(function(p){
-    if(p['Package_ID']===state.fullPackage)return;
-    if(compareToPackage(p).below.length)return;
-    const b=packageBaseline(p);
-    let score=0;Object.keys(b).forEach(function(k){score+=b[k]||0;});
-    if(score>bestScore){bestScore=score;best=p;}
-  });
-  return best;
-}
 // Sin las escaleras en la DB no se puede comparar nada: se avisa en vez de
 // dar por bueno un "igual" que no se verifico.
 function rankTablesMissing(){
@@ -1502,17 +1490,6 @@ function rankTablesMissing(){
   if(!Object.keys(ruleGroup('catering_rank')).length)miss.push('catering_rank');
   if(!Object.keys(ruleGroup('ent_rank')).length)miss.push('ent_rank');
   return miss;
-}
-function packageDelta(){
-  if(!state.fullPackage||state.fullPackage==='na')return {status:'none'};
-  const miss=rankTablesMissing();
-  if(miss.length)return {status:'norank',missing:miss};
-  const pkg=(catalog.packages||[]).find(function(p){return p['Package_ID']===state.fullPackage;});
-  if(!pkg)return {status:'none'};
-  const r=compareToPackage(pkg);
-  if(r.equal)return {status:'equal'};
-  if(r.upgrade)return {status:'upgrade'};
-  return {status:'below',below:r.below,suggestion:suggestPackage()};
 }
 // Panel de pendientes: lo que falta por elegir y lo que las condiciones
 // bloquean o avisan, en vivo, sin esperar a Save.
@@ -3050,11 +3027,9 @@ function markEdited(){
   }
   // El estado del paquete se recalcula comparando la composicion contra su
   // baseline: subir conserva el descuento, bajar lo pierde.
-  // Se redibuja SIEMPRE, no solo con un paquete aplicado: la tarjeta refleja
-  // el ganador del motor, asi que armar por categoria tambien la enciende.
-  if(!state.applyingPackage){
-    if(typeof renderPackageWarn==='function'){renderPackageWarn();renderPackages();}
-  }
+  // El paso 2 ya NO se dibuja aqui: markEdited() corre antes de calcTotal(),
+  // que es quien actualiza state.pkgMatch. El redibujado vive al final de
+  // calcTotal(), que es el unico punto donde el match ya es el de ahora.
 }
 
 function onEntPlanChange(){
@@ -3148,13 +3123,13 @@ function setPhotoPlanInternal(bundle){
   const vid=document.getElementById('photoVideo');
   const sho=document.getElementById('photoShootPlan');
   [cov,vid,sho].forEach(function(el){if(el)el.disabled=false;});
-  const rows=(catalog.packageLevels||{})['Photo|'+bundle];
-  if(!rows){
+  const rows=pkgLevels('Photo',bundle);
+  if(!rows.length){
     // Not Applicable: se limpian las tres subdivisiones y los add-ons de photo
     if(cov)cov.value='';if(vid)vid.value='';if(sho)sho.value='';
     state.addons.photo=[];
   }
-  if(rows){
+  if(rows.length){
     cov.value='';vid.value='';sho.value='';
     state.addons.photo=[];
     rows.forEach(function(r){
@@ -3828,6 +3803,14 @@ function calcTotal(){
 
   // 7) Render the final discounts summary block.
   renderDiscountsSummary(anchorSubtotal,appliedCat,fpAmount,manualAmount,totalDiscounts,calculated,final);
+  // 8) La tira del paso 2 se redibuja AQUI, no en markEdited(): todos los
+  // handlers llaman markEdited() ANTES de calcTotal(), asi que la tarjeta se
+  // dibujaba leyendo el state.pkgMatch del cambio anterior y quedaba una
+  // jugada atrasada. Corregido con James el 29 nov 2026.
+  if(!state.applyingPackage){
+    if(typeof renderPackages==='function')renderPackages();
+    if(typeof renderPackageWarn==='function')renderPackageWarn();
+  }
 }
 
 // Renders the per-category discount check inside each category block. Check
@@ -4042,7 +4025,7 @@ function collectData(){
     'Full Package':String(((state.pkgMatch||{}).id)||((state.fullPackage&&state.fullPackage!=='na')?state.fullPackage:'')),
     'FP Bonus Tier':(disc.fp.eligible&&disc.fp.checked)?(disc.fp.tier||''):'',
     // 'Modificado' = se aplico un paquete y ya no es el que gana. Antes salia
-    // de packageDelta(), que compara contra el elegido y no contra el ganador,
+    // de una comparacion contra el paquete elegido y no contra el ganador,
     // asi que marcaba Y en casos que si tenian descuento.
     'Package Modified':((state.fullPackage&&state.fullPackage!=='na'&&(state.pkgMatch||{}).id!==state.fullPackage)?'Y':'N'),
     'Venue Tier':state.isExternalEvent?'EXTERNAL':document.getElementById('venueTier').value,
@@ -4156,6 +4139,9 @@ async function resetForm(){
   disc.fp={eligible:false,tier:'',pct:0,amount:0,checked:false};
   disc.manual={pct:0,reason:'',amount:0};
   state.status='new';state.resNumber=null;state.selectedDate=null;state.isExternalEvent=false;state.isLoaded=false;state.loadedSnapshot=null;
+  // Faltaban los dos: sin esto la tarjeta del paso 2 seguia encendida con el
+  // paquete de la cotizacion anterior, porque pkgMatch nunca se limpiaba.
+  state.fullPackage='na';state.packageModified=false;state.pkgMatch=null;
   state.savedTotal=0;state.repriceWarned=false;state.includedSnapshot='';
   state.adjustments={};state.addedLines=[];state.includedOpen='';state.includedDivOpen='';state.lockedOpen='';state.outOpen='';
   state.adminMode=false;state.adminReason='';state.pendingOverrides=[];
@@ -4226,6 +4212,9 @@ function clearSelections(){
   const mp=document.getElementById('manualDiscPct');if(mp)mp.value='';
   const mr=document.getElementById('manualDiscReason');if(mr)mr.value='';
   const fp=document.getElementById('fullPackage');if(fp)fp.value='';
+  // Si se limpian las selecciones, el paquete ya no se cumple: soltarlo aqui
+  // evita que la tarjeta quede encendida sobre un formulario vacio.
+  state.fullPackage='na';state.packageModified=false;state.pkgMatch=null;
   ['p-venue','p-catering','p-decor','p-entertainment','p-photo'].forEach(function(id){
     const e=document.getElementById(id);if(e)e.textContent='\u2014';});
   ['venue-header-price','catering-header-price','decor-header-price','ent-header-price',
@@ -4434,7 +4423,7 @@ function loadQuotation(cotNum){
   const savedDCatering=parseFloat(rec['Discount Catering'])||0;
   const savedDDecor=parseFloat(rec['Discount Decor'])||0;
   // Paquete guardado. No se restauraba, asi que al reabrir se perdia con que
-  // paquete se vendio y compareToPackage() no podia comparar nada.
+  // paquete se vendio y el aviso de 'POR DEBAJO' no tenia contra que comparar.
   const savedPkg=String(rec['Full Package']||'').trim();
   state.fullPackage=(savedPkg&&savedPkg.toLowerCase()!=='na')?savedPkg:'na';
   state.packageModified=false;   // calcTotal lo recalcula contra la definicion
