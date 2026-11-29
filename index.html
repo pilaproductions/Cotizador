@@ -1314,12 +1314,19 @@ function renderPackages(){
       (state.isExternalEvent?' en evento externo':'')+'. Va por categor\u00edas.</div>';
     return;
   }
+  // La tarjeta es una VISTA del motor, no un estado propio. Antes dependia de
+  // state.fullPackage, que solo se llena al oprimir una tarjeta: armar por
+  // categoria no encendia nada, el sello comparaba contra el paquete elegido
+  // en vez del ganador, y cambiar de sede no redibujaba la tira.
+  // Decidido con James el 29 nov 2026.
+  const pm=state.pkgMatch||packageMatch();
+  const over=!!pm.id&&pkgBase()>num(pm.base)+0.5;
   wrap.innerHTML=list.map(function(p){
     const pr=packageAnchorPrice(p);
-    const sel=state.fullPackage===p['Package_ID'];
-    const dlt=sel?packageDelta():{status:'none'};
-    const mod=sel&&dlt.status==='below';
-    const upg=sel&&dlt.status==='upgrade';
+    const win=!!pm.id&&pm.id===p['Package_ID'];
+    const sel=win;
+    const upg=win&&over;
+    const mod=!win&&!!state.fullPackage&&state.fullPackage!=='na'&&state.fullPackage===p['Package_ID'];
     const parts=[p['Venue']?'Venue '+p['Venue']:'',p['Catering']||'',p['Decor']?'Decor '+p['Decor']:'',
       p['Entertainment']||'',p['Photo']||''].filter(function(x){return x;}).join(' \u00b7 ');
     const priceTxt=!pr.ready?'Falta invitados':(pr.custom?('desde '+fmtMoney(pr.total)+' + Decor a definir'):fmtMoney(pr.total));
@@ -1334,7 +1341,7 @@ function renderPackages(){
       '<span style="font-family:\'Cormorant Garamond\',serif;font-size:15px;font-weight:600">'+lbl.name+'</span>'+
       '<span style="font-size:10px;color:#888;font-style:italic;flex:1">'+(lbl.tagline||'')+'</span>'+
       '<span style="font-size:13px;font-weight:700;color:#1A1A1A">'+priceTxt+'</span>'+
-      '<button class="btn '+((mod||upg)?'btn-outline':(sel?'btn-gold':'btn-outline'))+'" style="'+(mod?'border-color:#B85C00;color:#B85C00':(upg?'border-color:#1E5C2E;color:#1E5C2E':''))+'" onclick="applyPackage(\''+p['Package_ID']+'\')">'+(mod?'Below \u00b7 reapply':(upg?'Upgraded':(sel?'Selected':'Select')))+'</button>'+
+      '<button class="btn '+((mod||upg)?'btn-outline':(sel?'btn-gold':'btn-outline'))+'" style="'+(mod?'border-color:#B85C00;color:#B85C00':(upg?'border-color:#1E5C2E;color:#1E5C2E':''))+'" onclick="applyPackage(\''+p['Package_ID']+'\')">'+(mod?'Below \u00b7 reapply':(upg?'Upgraded':(sel?'Applied':'Select')))+'</button>'+
       '</div>'+
       '<div style="font-size:10px;color:#666;letter-spacing:0.3px;margin-top:4px">'+parts+
         (until?' <span style="color:#A8863A">\u00b7 until '+until+'</span>':'')+'</div>'+
@@ -1345,35 +1352,39 @@ function goByCategory(){
   state.fullPackage='na';state.packageModified=false;
   renderPackages();renderPackageWarn();goToStep(3);
 }
+// El aviso tambien sale del motor. Lo clave: cuando la composicion baja de
+// un paquete elegido puede CAER EN UN PAQUETE MENOR, y ahi si hay descuento.
+// Antes decia siempre 'el quote pasa a precio de lista', que era falso y
+// contradecia al paso 5. Decidido con James el 29 nov 2026.
 function renderPackageWarn(){
   const el=document.getElementById('pkgModifiedWarn');
   if(!el)return;
-  const d=packageDelta();
-  if(d.status==='norank'){
+  const pm=state.pkgMatch||packageMatch();
+  const selId=(state.fullPackage&&state.fullPackage!=='na')?state.fullPackage:'';
+  const mrank=rankTablesMissing();
+  if(mrank.length){
     el.style.background='';el.style.color='';el.style.borderLeftColor='';
-    el.innerHTML='FALTAN FILAS EN BUSINESS_RULES ('+d.missing.join(', ')+') \u2014 no se puede verificar si el paquete sigue completo';
+    el.innerHTML='FALTAN FILAS EN BUSINESS_RULES ('+mrank.join(', ')+') \u2014 no se puede verificar si el paquete sigue completo';
     el.style.display='block';
     return;
   }
-  if(d.status==='upgrade'){
+  if(selId&&pm.id!==selId){
+    const sp=(catalog.packages||[]).find(function(x){return x['Package_ID']===selId;});
+    const nm=sp?(isCampaign(sp)?sp['Name']:((packageLabelFor(sp)||{}).name||sp['Name'])):selId;
+    el.style.background='';el.style.color='';el.style.borderLeftColor='';
+    let txt='POR DEBAJO DE '+esc2(String(nm||''));
+    if(pm.id)txt+=' &nbsp;\u00b7&nbsp; ahora aplica '+esc2(String(pm.name||''))+', '+fmtMoney(num(disc.fp.amount));
+    else txt+=' \u2014 el quote pasa a precio de lista';
+    el.innerHTML=txt;el.style.display='block';
+    return;
+  }
+  if(pm.id&&pkgBase()>num(pm.base)+0.5){
     el.style.background='#EAF6EC';el.style.color='#1E5C2E';el.style.borderLeftColor='#1E5C2E';
     el.innerHTML='UPGRADE \u2014 el paquete conserva su descuento y la diferencia se cobra a precio de lista';
     el.style.display='block';
-  } else if(d.status==='below'){
-    el.style.background='';el.style.color='';el.style.borderLeftColor='';
-    let txt='POR DEBAJO DEL PAQUETE ('+d.below.join(', ')+') \u2014 el quote pasa a precio de lista';
-    // Referencia para negociar el descuento manual: cuanto valia el del paquete.
-    const pk=(catalog.packages||[]).find(function(x){return x['Package_ID']===state.fullPackage;});
-    if(pk){
-      const pct=num(pk['Discount_Pct']);
-      const pr=packageAnchorPrice(pk);
-      if(pct&&pr.ready)txt+=' &nbsp;\u00b7&nbsp; el descuento del paquete habria sido '+fmtMoney(Math.round(pr.total*pct/100));
-      else if(!pct)txt+=' &nbsp;\u00b7&nbsp; este paquete todavia no tiene % de descuento definido';
-    }
-    if(d.suggestion)txt+=' &nbsp; <span style="text-decoration:underline;cursor:pointer" onclick="applyPackage(\''+d.suggestion['Package_ID']+'\')">Cambiar a '+(d.suggestion['Name']||d.suggestion['Package_ID'])+'</span>';
-    el.innerHTML=txt;
-    el.style.display='block';
-  } else el.style.display='none';
+    return;
+  }
+  el.style.display='none';
 }
 function applyPackage(pkgId){
   const pkg=(catalog.packages||[]).find(function(p){return p['Package_ID']===pkgId;});
@@ -1420,6 +1431,7 @@ function applyPackage(pkgId){
   state.applyingPackage=false;
   calcTotal();renderPackages();renderPackageWarn();
   showToast('Paquete aplicado \u2014 '+(packageLabelFor(pkg).name||pkgId),'success');
+  if(typeof showRulesNow==='function')showRulesNow();
   goToStep(3);
 }
 // ── UPGRADE / DOWNGRADE CONTRA EL PAQUETE ───────────────────────────────────
@@ -2208,6 +2220,17 @@ function validateQuote(){
   }
   return {blocks:blocks,warns:warns,ok:blocks.length===0};
 }
+// Pinta el estado de reglas sin bloquear y sin toast: se usa al aplicar un
+// paquete o campana, que llena solo su composicion y en sabado puede dejar
+// sin comida y sin sonido. Antes eso se descubria al guardar.
+// Decidido con James el 29 nov 2026.
+function showRulesNow(){
+  let v=null;
+  try{v=validateQuote();}catch(e){return;}
+  if(!v)return;
+  if(v.blocks&&v.blocks.length)showRuleAlert(v.blocks,'block');
+  else showRuleAlert(v.warns||[],'warn');
+}
 function showRuleAlert(items,type){
   const el=document.getElementById('saveDateBlockAlert');
   if(!el)return;
@@ -2505,6 +2528,9 @@ function onEventLocationChange(){
   if(typeof renderCalendar==='function')renderCalendar();
   if(typeof onDateChange==='function')onDateChange();
   calcTotal();
+  // La tira filtra por Entity_Scope pero no se redibujaba al cambiar de sede:
+  // en evento externo seguia mostrando los paquetes de Cardona Hall.
+  if(typeof renderPackages==='function'){renderPackages();renderPackageWarn();}
   // switching to External clears any date conflict → refresh notice + button
   if(state.wasLoaded)validateLoadedDate();
   updateReserveButton();
@@ -3024,7 +3050,9 @@ function markEdited(){
   }
   // El estado del paquete se recalcula comparando la composicion contra su
   // baseline: subir conserva el descuento, bajar lo pierde.
-  if(state.fullPackage&&state.fullPackage!=='na'&&!state.applyingPackage){
+  // Se redibuja SIEMPRE, no solo con un paquete aplicado: la tarjeta refleja
+  // el ganador del motor, asi que armar por categoria tambien la enciende.
+  if(!state.applyingPackage){
     if(typeof renderPackageWarn==='function'){renderPackageWarn();renderPackages();}
   }
 }
@@ -3208,9 +3236,15 @@ function pkgCellPrice(cat,val){
   if(cat==='decor'){
     // Decor Legacy es precio a medida: ninguna composicion lo satisface sola.
     if(t==='legacy')return Infinity;
+    // El requisito se cotiza con el MISMO estilo que el cliente, no con
+    // flores fijas. Kids Party, Birthday y Baby Shower son globos, que
+    // cuestan menos ($185 a 11 mesas en Elegant), asi que el ancla nunca
+    // alcanzaba un requisito cotizado en flores: NINGUN paquete calificaba
+    // en esos tres tipos de evento. Corregido con James el 29 nov 2026.
+    const dstyle=decorStyleForEvent();
     const h=(HONOR_PRICES||{})[t]||{}, c=(CP_PPM||{})[t]||{};
-    const hp=num(h.flowers)||num(h.balloons)||0;
-    const cp=num(c.flowers)||num(c.balloons)||num(c.others)||0;
+    const hp=num(h[dstyle])||num(h.flowers)||num(h.balloons)||0;
+    const cp=num(c[dstyle])||num(c.flowers)||num(c.balloons)||num(c.others)||0;
     return hp+(num((DINING_PPM||{})[t])*TB)+(cp*TB)+num((EXTRAS_PRICE||{})[t]);
   }
   if(cat==='entertainment'){
@@ -3277,6 +3311,35 @@ function pkgLevelOf(pk){
 // Devuelve el mejor paquete que la composicion satisface, y ademas el mas
 // cercano de los que NO, para poder decirle al cliente que le falta. Eso ultimo
 // es lo que convierte el aviso en herramienta de venta en vez de un cartel.
+// Categorias que la fecha obliga, para que el aviso de sugerencia apunte a
+// lo que el cliente va a tener que comprar de todos modos y no a lo opcional.
+// Decidido con James el 29 nov 2026.
+function mandatoryCatsToday(){
+  const out=[], day=state.dayOfWeek;
+  if(!day)return out;
+  if(day==='Saturday'){
+    const sat=ruleGroup('saturday_min');
+    if(String(sat.catering_required||'').trim().toUpperCase()==='Y')out.push('catering');
+    if(String(sat.entertainment_required||'').trim().toUpperCase()==='Y')out.push('entertainment');
+    return out;
+  }
+  const emd=ruleGroup('entertainment_min_by_day');
+  let req=null;
+  Object.keys(emd).forEach(function(k){if(k!=='enforcement'&&dayInKey(k,day))req=emd[k];});
+  if(req&&String(req).trim().toLowerCase()!=='none')out.push('entertainment');
+  return out;
+}
+// 'Add' cuando no lleva nada en esa categoria, 'Upgrade' cuando ya lleva
+// algo pero no alcanza el nivel que pide el paquete.
+function nearVerb(nr){
+  const inf=(nr&&nr.info)||[];
+  const adds=inf.filter(function(x){return !x.has;}).map(function(x){return x.label;});
+  const ups=inf.filter(function(x){return x.has;}).map(function(x){return x.label;});
+  const out=[];
+  if(adds.length)out.push('Add '+adds.join(' and '));
+  if(ups.length)out.push((out.length?'upgrade ':'Upgrade ')+ups.join(' and '));
+  return out.length?out.join(' and '):('Add '+(((nr&&nr.miss)||[]).join(' and ')));
+}
 function packageMatch(){
   const out={id:'',name:'',pct:0,level:'',base:0,campaign:false,near:null};
   if(!catalog.loaded||!Array.isArray(catalog.packages))return out;
@@ -3293,11 +3356,14 @@ function packageMatch(){
     else if(String(pk['Kind']||'package').trim().toLowerCase()!=='package')return;
     const types=String(pk['Event_Type']||'').toLowerCase().split(',').map(function(x){return x.trim();});
     if(types.indexOf('all')===-1&&types.indexOf(et)===-1)return;
-    const miss=[];
+    const miss=[],missInfo=[];
     PKG_CATS.forEach(function(c){
       const need=pkgCellPrice(c[0],pk[c[1]]);
       if(need<=0)return;
-      if(catAnchor(c[0])+0.5<need)miss.push(PKG_CAT_LABEL[c[0]]);
+      if(catAnchor(c[0])+0.5<need){
+        miss.push(PKG_CAT_LABEL[c[0]]);
+        missInfo.push({k:c[0],label:PKG_CAT_LABEL[c[0]],has:catAnchor(c[0])>0});
+      }
     });
     const pct=num(pk['Discount_Pct']);
     const cbase=pkgCompositionPrice(pk);
@@ -3311,10 +3377,19 @@ function packageMatch(){
         best={id:pk['Package_ID'],name:pk['Name'],pct:pct,level:pkgLevelOf(pk),
               base:cbase,amt:camt,campaign:isCampaign(pk)};
     }else if(pct>0){
-      // El mas cercano: el que le falta menos y, a igualdad, el que mas da.
-      // El mas cercano: el que le falta menos y, a igualdad, el que mas da.
-      if(!near||miss.length<near.miss.length||(miss.length===near.miss.length&&camt>num(near.amt)))
-        near={id:pk['Package_ID'],name:pk['Name'],pct:pct,miss:miss,base:cbase,amt:camt};
+      // El mas cercano se ordena: primero el que cubre mas categorias
+      // OBLIGATORIAS para esa fecha, despues el que le falta menos, y a
+      // igualdad el que mas plata da. Antes era solo faltantes y dolares, asi
+      // que en sabado sugeria Decor (opcional) a un cliente que todavia no
+      // tenia la comida, que es obligatoria. Decidido con James 29 nov 2026.
+      const mnd=mandatoryCatsToday();
+      const mcount=missInfo.filter(function(x){return mnd.indexOf(x.k)>-1;}).length;
+      const better=!near||mcount>num(near.mand)||
+        (mcount===num(near.mand)&&miss.length<near.miss.length)||
+        (mcount===num(near.mand)&&miss.length===near.miss.length&&camt>num(near.amt));
+      if(better)
+        near={id:pk['Package_ID'],name:pk['Name'],pct:pct,miss:miss,info:missInfo,
+              mand:mcount,base:cbase,amt:camt};
     }
   });
   if(best){out.id=best.id;out.name=best.name;out.pct=best.pct;out.level=best.level;
@@ -3803,8 +3878,8 @@ function renderFullPackageIndicator(){
   if(!sub){ el.innerHTML=''; return; }
   const nr=pm.near;
   if(nr&&nr.miss&&nr.miss.length<=2&&nr.pct>0){
-    el.innerHTML='<div style="color:#C9A84C;font-size:11px;padding:6px 0">Add '+
-      esc2(nr.miss.join(' and '))+' to reach <strong>'+esc2(nr.name)+'</strong> &nbsp;&middot;&nbsp; save '+
+    el.innerHTML='<div style="color:#C9A84C;font-size:11px;padding:6px 0">'+
+      esc2(nearVerb(nr))+' to reach <strong>'+esc2(nr.name)+'</strong> &nbsp;&middot;&nbsp; save '+
       fmtMoney(num(nr.base)*(nr.pct/100))+'</div>';
   } else {
     el.innerHTML='<div style="color:#999;font-size:11px;padding:6px 0">'+
@@ -3857,7 +3932,7 @@ function renderDiscountsSummary(anchorSubtotal,appliedCat,fpAmount,manualAmount,
       if(nr&&nr.miss&&nr.miss.length<=2&&nr.pct>0){
         const save=num(nr.base)*(nr.pct/100);
         rows.push('<div style="font-size:10px;color:#C9A84C;padding:0 0 6px 19px">'+
-          'Add '+esc2(nr.miss.join(' and '))+' \u2192 '+esc2(nr.name)+
+          esc2(nearVerb(nr))+' \u2192 '+esc2(nr.name)+
           ', save '+fmtMoney(save)+'</div>');
       }
     }
@@ -3961,9 +4036,15 @@ function collectData(){
     // `Full Package` guarda SOLO el Package_ID. El tier del bono va aparte en
     // `FP Bonus Tier`. Antes las dos cosas compartian la columna, asi que una
     // venta por paquete y una armada a mano quedaban indistinguibles.
-    'Full Package':(state.fullPackage&&state.fullPackage!=='na')?state.fullPackage:'',
+    // Se guarda el ID del paquete que GENERO el descuento, no el que se
+    // oprimio en el paso 2: armando por categoria quedaba vacio con Discount
+    // FP en miles, un descuento sin atribucion. Decidido con James 29 nov 2026.
+    'Full Package':String(((state.pkgMatch||{}).id)||((state.fullPackage&&state.fullPackage!=='na')?state.fullPackage:'')),
     'FP Bonus Tier':(disc.fp.eligible&&disc.fp.checked)?(disc.fp.tier||''):'',
-    'Package Modified':(packageDelta().status==='below')?'Y':'N',
+    // 'Modificado' = se aplico un paquete y ya no es el que gana. Antes salia
+    // de packageDelta(), que compara contra el elegido y no contra el ganador,
+    // asi que marcaba Y en casos que si tenian descuento.
+    'Package Modified':((state.fullPackage&&state.fullPackage!=='na'&&(state.pkgMatch||{}).id!==state.fullPackage)?'Y':'N'),
     'Venue Tier':state.isExternalEvent?'EXTERNAL':document.getElementById('venueTier').value,
     'Catering Line':document.getElementById('cateringLine').value,
     'Catering Plan':document.getElementById('cateringPlan').value,
