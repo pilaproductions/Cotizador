@@ -1382,20 +1382,26 @@ function renderPackageWarn(){
   if(selId&&pm.id!==selId){
     const sp=(catalog.packages||[]).find(function(x){return x['Package_ID']===selId;});
     const nm=sp?(isCampaign(sp)?sp['Name']:((packageLabelFor(sp)||{}).name||sp['Name'])):selId;
-    el.style.background='';el.style.color='';el.style.borderLeftColor='';
-    let txt='POR DEBAJO DE '+esc2(String(nm||''));
-    if(pm.id)txt+=' &nbsp;\u00b7&nbsp; ahora aplica '+esc2(String(pm.name||''))+', '+fmtMoney(num(disc.fp.amount));
-    else txt+=' \u2014 el quote pasa a precio de lista';
     // Cuanto deja de recibir el cliente por haber bajado. Es el numero que
-    // cierra la venta, no un dato de sistema. Decidido con James 29 nov 2026.
+    // cierra la venta, no un dato de sistema.
     const dcap=ruleNum('package_discount','max');
     const spct=sp?Math.min(num(sp['Discount_Pct']),dcap>0?dcap:100):0;
     const sbase=sp?pkgCompositionPrice(sp):0;
     const wouldBe=(isFinite(sbase)&&spct>0)?sbase*(spct/100):0;
     const lost=wouldBe-num(disc.fp.amount);
-    if(lost>0.5)txt+=' &nbsp;\u00b7&nbsp; el cliente deja de recibir '+fmtMoney(lost);
-    el.innerHTML=txt;el.style.display='block';
-    return;
+    // El aviso solo sale si el paquete ofrecido pagaba MAS que lo aplicado.
+    // Oprimir una campana sobre un quote grande no es estar por debajo: el
+    // motor ya esta dando mas, y el aviso asustaba sin razon.
+    // Decidido con James el 2 dic 2026.
+    if(lost>0.5){
+      el.style.background='';el.style.color='';el.style.borderLeftColor='';
+      let txt='POR DEBAJO DE '+esc2(String(nm||''));
+      if(pm.id)txt+=' &nbsp;\u00b7&nbsp; ahora aplica '+esc2(String(pm.name||''))+', '+fmtMoney(num(disc.fp.amount));
+      else txt+=' \u2014 el quote pasa a precio de lista';
+      txt+=' &nbsp;\u00b7&nbsp; el cliente deja de recibir '+fmtMoney(lost);
+      el.innerHTML=txt;el.style.display='block';
+      return;
+    }
   }
   if(pm.id&&pkgBase()>num(pm.base)+0.5){
     el.style.background='#EAF6EC';el.style.color='#1E5C2E';el.style.borderLeftColor='#1E5C2E';
@@ -1411,14 +1417,24 @@ function applyPackage(pkgId){
   // paquete ofrecido, no las selecciones del cliente.
   // Decidido con James el 29 nov 2026.
   if(state.fullPackage===pkgId){
+    // Suelta TAMBIEN las selecciones que el paquete habia llenado: James,
+    // 2 dic 2026, 'si oprimo otra vez la misma seleccion se debe de quitar
+    // lo que este seleccionado'. clearSelections() ya deja prices en cero.
+    if(typeof clearCategorySelections==='function')clearCategorySelections();
     state.fullPackage='na';state.packageModified=false;
     calcTotal();
-    showToast('Paquete soltado \u2014 las selecciones quedan','info');
+    showToast('Paquete soltado \u2014 selecciones limpiadas','info');
     return;
   }
   const pkg=(catalog.packages||[]).find(function(p){return p['Package_ID']===pkgId;});
   if(!pkg){showToast('Package not found','error');return;}
   state.applyingPackage=true;
+  // Reemplaza, no mezcla: oprimir una tarjeta limpia las cinco categorias y
+  // llena exactamente la composicion del paquete. Antes solo llenaba las
+  // categorias que el paquete nombra y dejaba el resto, asi que oprimir una
+  // campana sobre un quote completo no cambiaba nada visible: el paquete
+  // grande seguia ganando. James, 2 dic 2026: 'una a la vez'.
+  clearCategorySelections();
   const vt=String(pkg['Venue']||'').toLowerCase();
   if(vt){const v=document.getElementById('venueTier');v.value=vt;calcVenuePrice();}
   const ck=cateringKeysFromLevel(pkg['Catering']);
@@ -2154,8 +2170,12 @@ function validateQuote(){
     const c=guestCap();
     blocks.push({key:'guest_cap',sub:'min/max',msg:'Guests must be between '+(c.min||0)+' and '+(c.max||'\u2014')});
   }
+  // Los minimos de dia son reglas del SALON: un sabado en Cardona Hall exige
+  // comida y sonido para ser un evento. Un evento externo no tiene venue, asi
+  // que no puede estar sujeto a ellos, y el banner bloqueaba por comida en
+  // cotizaciones externas. Decidido con James el 2 dic 2026.
   const sat=ruleGroup('saturday_min');
-  if(day==='Saturday'){
+  if(day==='Saturday'&&!state.isExternalEvent){
     const need=[];
     if(String(sat.catering_required||'').trim().toUpperCase()==='Y'){
       const line=(document.getElementById('cateringLine')||{}).value;
@@ -2169,7 +2189,7 @@ function validateQuote(){
     }
   }
   const emd=ruleGroup('entertainment_min_by_day');
-  if(day&&day!=='Saturday'){
+  if(day&&day!=='Saturday'&&!state.isExternalEvent){
     let req=null;
     Object.keys(emd).forEach(k=>{if(k!=='enforcement'&&dayInKey(k,day))req=emd[k];});
     if(req&&String(req).trim().toLowerCase()!=='none'&&!minEntSatisfied()){
@@ -4008,6 +4028,10 @@ function newPublicToken(){
   return Array.from(a,function(b){return b.toString(16).padStart(2,'0');}).join('');
 }
 
+// El dinero se guarda redondeado a centavos. 12% de 15,935 da
+// 1912.1999999999998 en coma flotante, y esa columna se suma en reportes.
+// Decidido con James el 2 dic 2026.
+function money2(v){const n=num(v);return Math.round(n*100)/100;}
 function collectData(){
   // Se genera una sola vez y se arrastra en las revisiones: el link que ya
   // tiene el cliente debe seguir sirviendo y mostrar la version vigente.
@@ -4068,17 +4092,17 @@ function collectData(){
     'Special Conditions':document.getElementById('specialConditions').value,
     'Internal Note':(document.getElementById('internalNote')||{}).value||'',
     'Public_Token':state.publicToken,
-    'Price Venue':state.prices.venue,
-    'Price Catering':state.prices.catering,
-    'Price Decor':state.prices.decor,
-    'Price Entertainment':state.prices.entertainment,
-    'Price Photo':state.prices.photo,
-    'Discount Venue':(disc.venue.checked&&disc.venue.eligible)?disc.venue.amount:0,
-    'Discount Catering':(disc.catering.checked&&disc.catering.eligible)?disc.catering.amount:0,
-    'Discount Decor':(disc.decor.checked&&disc.decor.eligible)?disc.decor.amount:0,
-    'Discount Entertainment':(disc.entertainment.checked&&disc.entertainment.eligible)?disc.entertainment.amount:0,
-    'Discount Photo':(disc.photo.checked&&disc.photo.eligible)?disc.photo.amount:0,
-    'Discount FP':(disc.fp.checked&&disc.fp.eligible)?disc.fp.amount:0,
+    'Price Venue':money2(state.prices.venue),
+    'Price Catering':money2(state.prices.catering),
+    'Price Decor':money2(state.prices.decor),
+    'Price Entertainment':money2(state.prices.entertainment),
+    'Price Photo':money2(state.prices.photo),
+    'Discount Venue':money2((disc.venue.checked&&disc.venue.eligible)?disc.venue.amount:0),
+    'Discount Catering':money2((disc.catering.checked&&disc.catering.eligible)?disc.catering.amount:0),
+    'Discount Decor':money2((disc.decor.checked&&disc.decor.eligible)?disc.decor.amount:0),
+    'Discount Entertainment':money2((disc.entertainment.checked&&disc.entertainment.eligible)?disc.entertainment.amount:0),
+    'Discount Photo':money2((disc.photo.checked&&disc.photo.eligible)?disc.photo.amount:0),
+    'Discount FP':money2((disc.fp.checked&&disc.fp.eligible)?disc.fp.amount:0),
     'Manual Disc Pct':disc.manual.pct||'',
     'Manual Disc Reason':disc.manual.reason||'',
     'Addons Detail':JSON.stringify({entertainment:state.addons.entertainment,photo:state.addons.photo,decor:state.addons.decor,catering:state.addons.catering}),
@@ -4175,7 +4199,12 @@ async function resetForm(){
   document.getElementById('cateringTrayDisplay').textContent='—';document.getElementById('statusPill').textContent=statusLabel('draft');
   updateReserveButton();
   applyStatusLock();
-  if(typeof renderPackages==='function'){renderPackages();renderPackageWarn();}
+  // calcTotal() y NO renderPackages() directo: packageMatch() lee state.prices,
+  // que solo recalcula calcTotal(). Redibujar sin recalcular volvia a encender
+  // la tarjeta del paquete anterior contra los precios viejos — por eso 'New
+  // Quotation' seguia sin limpiarse. calcTotal() ya redibuja la tira al final.
+  // Corregido con James el 2 dic 2026.
+  calcTotal();
   goToStep(1);
   document.getElementById('venueDiscountDisplay').style.display='none';
   ['venueTier','cateringLine','cateringPlan','entPlan','soundPlan','decorHonorTier','decorDiningTier','decorCPTier','decorExtrasTier','photoTier','photoVideo','photoShootPlan'].forEach(id=>{const el=document.getElementById(id);if(el)el.disabled=false;});
@@ -4205,7 +4234,11 @@ let LOADING_RECORD=false;
 // Limpia SOLO lo elegido: las cinco categorias, add-ons, paquete y descuentos.
 // No toca cliente, fecha, invitados, tipo de evento ni el COT#. Cambiar de dia
 // no es empezar una cotizacion nueva, es volver a elegir servicios.
-function clearSelections(){
+// Limpia SOLO las cinco categorias y sus add-ons. No toca invitados, fecha,
+// tipo de evento, datos del cliente, el descuento manual ni la casilla de
+// tarifa de dia: aplicar un paquete reemplaza la composicion, no la
+// negociacion. Decidido con James el 2 dic 2026.
+function clearCategorySelections(){
   ['venueTier','cateringLine','cateringPlan','entPlan','soundPlan',
    'decorHonorTier','decorDiningTier','decorCPTier','decorExtrasTier',
    'photoTier','photoVideo','photoShootPlan','decorHonorType','decorCPType'
@@ -4224,14 +4257,6 @@ function clearSelections(){
   ['venue','catering','decor','entertainment','photo'].forEach(function(k){
     disc[k]={eligible:false,pct:0,amount:0,checked:false};});
   disc.fp={eligible:false,tier:'',pct:0,amount:0,checked:false};
-  disc.manual={pct:0,reason:'',amount:0};
-  disc.day.checked=false;state.dayRate='';
-  const mp=document.getElementById('manualDiscPct');if(mp)mp.value='';
-  const mr=document.getElementById('manualDiscReason');if(mr)mr.value='';
-  const fp=document.getElementById('fullPackage');if(fp)fp.value='';
-  // Si se limpian las selecciones, el paquete ya no se cumple: soltarlo aqui
-  // evita que la tarjeta quede encendida sobre un formulario vacio.
-  state.fullPackage='na';state.packageModified=false;state.pkgMatch=null;
   ['p-venue','p-catering','p-decor','p-entertainment','p-photo'].forEach(function(id){
     const e=document.getElementById(id);if(e)e.textContent='\u2014';});
   ['venue-header-price','catering-header-price','decor-header-price','ent-header-price',
@@ -4243,6 +4268,17 @@ function clearSelections(){
   if(typeof updateVenueOptions==='function')updateVenueOptions();
   if(typeof updateSoundOptions==='function')updateSoundOptions();
   if(typeof updateCateringTrays==='function')updateCateringTrays();
+}
+function clearSelections(){
+  clearCategorySelections();
+  disc.manual={pct:0,reason:'',amount:0};
+  disc.day.checked=false;state.dayRate='';
+  const mp=document.getElementById('manualDiscPct');if(mp)mp.value='';
+  const mr=document.getElementById('manualDiscReason');if(mr)mr.value='';
+  const fp=document.getElementById('fullPackage');if(fp)fp.value='';
+  // Si se limpian las selecciones, el paquete ya no se cumple: soltarlo aqui
+  // evita que la tarjeta quede encendida sobre un formulario vacio.
+  state.fullPackage='na';state.packageModified=false;state.pkgMatch=null;
   if(typeof renderPackages==='function')renderPackages();
   if(typeof updateFullPackageOptions==='function')updateFullPackageOptions();
   calcTotal();
