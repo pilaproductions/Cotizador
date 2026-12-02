@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cardona Hall — Quotation System v71</title>
+<title>Cardona Hall — Quotation System v72</title>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600;700&family=Montserrat:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{--gold:#C9A84C;--gold-light:#E8D5A3;--gold-pale:#FDF8EE;--gold-border:#D4B86A;--black:#0A0A0A;--dark:#1A1A1A;--dark2:#242424;--gray:#5A5A5A;--gray-light:#F5F5F5;--white:#FFFFFF;--red:#8B2020;--red-light:#FDECEA;--green:#1E5C2E;--green-light:#EAF4ED;--blue:#1A3A6B;--orange:#B85C00;--orange-light:#FFF3E0;}
@@ -205,7 +205,7 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
 
 <div class="page">
 <div class="header">
-  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v71</span></div></div>
+  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v72</span></div></div>
   <div class="header-right">
     <div class="cot-box" id="cotNumber">COT-—</div>
     <div class="cot-meta">Created: <span id="createdDate">—</span> &nbsp;·&nbsp; Status: <span class="status-pill" id="statusPill">NEW</span></div>
@@ -2248,8 +2248,13 @@ function showRulesNow(){
   let v=null;
   try{v=validateQuote();}catch(e){return;}
   if(!v)return;
-  if(v.blocks&&v.blocks.length)showRuleAlert(v.blocks,'block');
-  else showRuleAlert(v.warns||[],'warn');
+  // quote.min_categories es compuerta de GUARDADO, no aviso en vivo: decirle
+  // 'elija al menos una categoria' justo despues de limpiar no es noticia.
+  // Lo sigue bloqueando gateByRules() al guardar. James, 2 dic 2026.
+  const skip=function(i){return String(i.key)==='quote'&&String(i.sub)==='min_categories';};
+  const bl=(v.blocks||[]).filter(function(i){return !skip(i);});
+  if(bl.length)showRuleAlert(bl,'block');
+  else showRuleAlert((v.warns||[]).filter(function(i){return !skip(i);}),'warn');
 }
 function showRuleAlert(items,type){
   const el=document.getElementById('saveDateBlockAlert');
@@ -2535,6 +2540,10 @@ function onEventLocationChange(){
   state.isExternalEvent=isExt; // kept in sync for legacy reads
   // address field
   document.getElementById('externalAddressField').style.display=isExt?'':'none';
+  // El aviso de sede solo se pintaba al elegir fecha, asi que al volver a
+  // Cardona Hall seguia visible el texto de evento externo.
+  const exAl=document.getElementById('externalEventAlert');
+  if(exAl)exAl.style.display=isExt?'block':'none';
   // venue block: external => disabled, $0
   const vt=document.getElementById('venueTier');
   if(isExt){
@@ -2545,6 +2554,12 @@ function onEventLocationChange(){
     vt.disabled=false;
   }
   // recompute date validity (calendar blocking depends on location) + totals
+  // Cambiar de sede cambia el catalogo que aplica: en externo no hay salon y
+  // solo existe el paquete Pilab, asi que lo elegido para el salon no puede
+  // quedarse. Se limpia igual que al cambiar de tipo de evento. James,
+  // 2 dic 2026: 'al cambiar debe de actualizar campos'.
+  if(typeof clearSelectionsIfAny==='function')
+    clearSelectionsIfAny('Cambio de sede \u2014 se limpiaron los servicios elegidos');
   if(typeof renderCalendar==='function')renderCalendar();
   if(typeof onDateChange==='function')onDateChange();
   calcTotal();
@@ -2552,6 +2567,9 @@ function onEventLocationChange(){
   // en evento externo seguia mostrando los paquetes de Cardona Hall.
   if(typeof renderPackages==='function'){renderPackages();renderPackageWarn();}
   // switching to External clears any date conflict → refresh notice + button
+  // Repinta el estado de reglas: al cambiar de sede quedaban avisos viejos,
+  // como 'Photo Gallery is Cardona Hall only' ya estando en Cardona Hall.
+  if(typeof showRulesNow==='function')showRulesNow();
   if(state.wasLoaded)validateLoadedDate();
   updateReserveButton();
 }
@@ -3375,9 +3393,18 @@ function packageMatch(){
     const types=String(pk['Event_Type']||'').toLowerCase().split(',').map(function(x){return x.trim();});
     if(types.indexOf('all')===-1&&types.indexOf(et)===-1)return;
     const miss=[],missInfo=[];
+    let unpriced=false;
     PKG_CATS.forEach(function(c){
+      const raw=String(pk[c[1]]||'').trim();
+      if(!raw)return;   // el paquete no pide esta categoria
       const need=pkgCellPrice(c[0],pk[c[1]]);
-      if(need<=0)return;
+      // Pide la categoria pero no se puede cotizar. Sin invitados no hay rango
+      // de invitados, asi que venue y catering valen 0: el bucle las saltaba
+      // con 'need<=0', miss quedaba vacio y el paquete CALIFICABA con una
+      // composicion de $0. Por eso tras 'New Quotation' la primera tarjeta de
+      // la lista quedaba 'Applied' sobre un formulario vacio.
+      // Corregido con James el 2 dic 2026.
+      if(need<=0){unpriced=true;return;}
       if(catAnchor(c[0])+0.5<need){
         miss.push(PKG_CAT_LABEL[c[0]]);
         missInfo.push({k:c[0],label:PKG_CAT_LABEL[c[0]],has:catAnchor(c[0])>0});
@@ -3390,11 +3417,11 @@ function packageMatch(){
     // y el Signature al 12% sobre $15,935 da $1,912. Comparando porcentajes, el
     // cliente que mas compra recibiria menos. Corregido el 29 nov 2026.
     const camt=isFinite(cbase)?cbase*(pct/100):0;
-    if(!miss.length){
+    if(!miss.length&&!unpriced&&isFinite(cbase)&&cbase>0){
       if(!best||camt>best.amt)
         best={id:pk['Package_ID'],name:pk['Name'],pct:pct,level:pkgLevelOf(pk),
               base:cbase,amt:camt,campaign:isCampaign(pk)};
-    }else if(pct>0){
+    }else if(pct>0&&!unpriced&&isFinite(cbase)&&cbase>0&&miss.length){
       // El mas cercano se ordena: primero el que cubre mas categorias
       // OBLIGATORIAS para esa fecha, despues el que le falta menos, y a
       // igualdad el que mas plata da. Antes era solo faltantes y dolares, asi
