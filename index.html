@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cardona Hall — Quotation System v72</title>
+<title>Cardona Hall — Quotation System v73</title>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600;700&family=Montserrat:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{--gold:#C9A84C;--gold-light:#E8D5A3;--gold-pale:#FDF8EE;--gold-border:#D4B86A;--black:#0A0A0A;--dark:#1A1A1A;--dark2:#242424;--gray:#5A5A5A;--gray-light:#F5F5F5;--white:#FFFFFF;--red:#8B2020;--red-light:#FDECEA;--green:#1E5C2E;--green-light:#EAF4ED;--blue:#1A3A6B;--orange:#B85C00;--orange-light:#FFF3E0;}
@@ -205,7 +205,7 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
 
 <div class="page">
 <div class="header">
-  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v72</span></div></div>
+  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v73</span></div></div>
   <div class="header-right">
     <div class="cot-box" id="cotNumber">COT-—</div>
     <div class="cot-meta">Created: <span id="createdDate">—</span> &nbsp;·&nbsp; Status: <span class="status-pill" id="statusPill">NEW</span></div>
@@ -2432,6 +2432,16 @@ function onDateChange(){
 }
 
 function onGuestsChange(){
+  // markEdited() PRIMERO. Sin esto, en un registro cargado state.isLoaded
+  // seguia en true, y calcTotal() conserva congelados catering y decor
+  // (if(!state.isLoaded)). Los requisitos de los paquetes SI se recalculaban
+  // con el contador nuevo, asi que los dos lados quedaban fuera de paso: a
+  // 120 invitados el Signature pedia catering 5400 y decor 2905 mientras el
+  // cliente seguia con 4500 y 2635, dejaba de calificar, y ganaba la unica
+  // composicion que no escala con invitados: salon + entertainment, $648
+  // contra los $2,052.60 que le correspondian.
+  // Corregido con James el 2 dic 2026.
+  markEdited();
   const v=parseInt(document.getElementById('numGuests').value);
   if(!guestsInRange(v)){
     document.getElementById('err-numGuests').classList.add('show');
@@ -2439,7 +2449,6 @@ function onGuestsChange(){
     document.getElementById('guestRange').style.display='none';return;
   }
   document.getElementById('err-numGuests').classList.remove('show');
-  if(typeof renderPackages==='function')renderPackages();
   state.numGuests=v;state.guestRange=guestsToRange(v);state.numTables=guestsToTables(v);
   const labels={extra_small:'Extra Small (30–49)',small:'Small (50–69)',medium:'Medium (70–89)',large:'Large (90–120)'};
   const el=document.getElementById('guestRange');el.textContent=labels[state.guestRange]+' · '+state.numTables+' tables';el.style.display='inline-block';
@@ -2507,6 +2516,9 @@ function setEventTypeByLabel(label,internal){
   onEventTypeChange();
 }
 function onEventTypeChange(){
+  // Igual que invitados: cambiar el tipo de evento cambia el estilo de Decor y
+  // que paquetes aplican, asi que un registro cargado tiene que descongelarse.
+  markEdited();
   const sel=document.getElementById('eventType');
   const opt=sel.options[sel.selectedIndex];
   const prevInternal=state.eventType||'';
@@ -3906,7 +3918,7 @@ function renderCategoryDiscountChecks(){
 function toggleCatDiscount(cat,checked){ disc[cat].checked=checked; calcTotal(); }
 function toggleFullPackage(checked){ disc.fp.checked=checked; calcTotal(); }
 function onDayDiscCheck(el){ disc.day.checked=!!el.checked; markEdited(); calcTotal(); }
-function onManualDiscountChange(){ calcTotal(); }
+function onManualDiscountChange(){ markEdited(); calcTotal(); }
 
 // Bloque 3 — el semaforo del paquete.
 //
