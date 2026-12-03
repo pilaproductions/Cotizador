@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cardona Hall — Quotation System v76</title>
+<title>Cardona Hall — Quotation System v77</title>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600;700&family=Montserrat:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{--gold:#C9A84C;--gold-light:#E8D5A3;--gold-pale:#FDF8EE;--gold-border:#D4B86A;--black:#0A0A0A;--dark:#1A1A1A;--dark2:#242424;--gray:#5A5A5A;--gray-light:#F5F5F5;--white:#FFFFFF;--red:#8B2020;--red-light:#FDECEA;--green:#1E5C2E;--green-light:#EAF4ED;--blue:#1A3A6B;--orange:#B85C00;--orange-light:#FFF3E0;}
@@ -205,7 +205,7 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
 
 <div class="page">
 <div class="header">
-  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v76</span></div></div>
+  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v77</span></div></div>
   <div class="header-right">
     <div class="cot-box" id="cotNumber">COT-—</div>
     <div class="cot-meta">Created: <span id="createdDate">—</span> &nbsp;·&nbsp; Status: <span class="status-pill" id="statusPill">NEW</span></div>
@@ -549,7 +549,7 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
 
   <!-- Total bar with override -->
   <div style="display:flex;align-items:center;justify-content:space-between;gap:20px;background:#1A1A1A;border-radius:10px;padding:14px 20px">
-    <div style="display:flex;align-items:center;gap:10px;flex:1" id="overrideBox">
+    <div style="display:none;align-items:center;gap:10px;flex:1" id="overrideBox">
       <span style="font-size:9px;color:#999;text-transform:uppercase;letter-spacing:1px;min-width:70px">Override</span>
       <input class="price-input" id="priceOverride" type="number" readonly placeholder="—" style="max-width:200px;opacity:.6;cursor:not-allowed">
       <span style="font-size:9px;color:#B85C00;letter-spacing:.5px">SOLO LECTURA · HISTORICO</span>
@@ -1011,6 +1011,12 @@ function statusLabel(internal){
   const k=(!internal||internal==='new')?'draft':String(internal).toLowerCase();
   return m[k]||k.toUpperCase();
 }
+function refreshOverrideBox(){
+  const ob=document.getElementById('overrideBox');
+  if(!ob)return;
+  const ov=num((document.getElementById('priceOverride')||{}).value);
+  ob.style.display=(adminMode()||ov>0)?'flex':'none';
+}
 function renderIdentity(){
   const box=document.getElementById('cotNumber');
   if(box)box.textContent=state.resNumber?(state.cotNumber+' \u00b7 '+state.resNumber):(state.cotNumber||('COT-'+new Date().getFullYear()+'-\u2014'));
@@ -1027,11 +1033,7 @@ function renderIdentity(){
   // que quitarlo del formulario haria que esos 28 se reabran recalculando y
   // cambien de precio solos. Queda en solo lectura y visible unicamente en
   // modo administrador. Decidido con James el 3 dic 2026.
-  const ob=document.getElementById('overrideBox');
-  if(ob){
-    const ov=num((document.getElementById('priceOverride')||{}).value);
-    ob.style.display=(adminMode()||ov>0)?'flex':'none';
-  }
+  if(typeof refreshOverrideBox==='function')refreshOverrideBox();
   const ab=document.getElementById('adminBanner');
   if(ab){
     ab.style.display=adminMode()?'block':'none';
@@ -3850,7 +3852,7 @@ function renderAddons(division){
       <select onchange="onAddonSelect('${division}','${row.id}',this.value)" style="flex:1;height:26px;font-size:11px">${opts}</select>
       ${typeField}${badge}
       ${inc
-        ? `<span style="width:70px;height:26px;line-height:26px;font-size:10px;text-align:right;color:#6EC98A;font-weight:600" title="Incluido en el plan">Included${row.addonId?` <span style="color:#7a7a7a;font-weight:400">${fmtMoney(addonPrice(row.addonId))}</span>`:''}</span>`
+        ? `<span style="min-width:104px;height:26px;line-height:26px;font-size:10px;text-align:right;color:#6EC98A;font-weight:600;white-space:nowrap" title="Incluido en el plan">Included${row.addonId?` <span style="color:#7a7a7a;font-weight:400">${fmtMoney(addonPrice(row.addonId))}</span>`:''}</span>`
         : `<input type="number" placeholder="$" value="${row.price||''}" oninput="onAddonPrice('${division}','${row.id}',this.value)" style="width:70px;height:26px;font-size:11px;text-align:right">`}
       <button onclick="removeAddonRow('${division}','${row.id}')" style="width:24px;height:26px;background:#3a1a1a;color:#c88;border:none;border-radius:4px;cursor:pointer">✕</button>
     </div>`;
@@ -3870,6 +3872,9 @@ function calcTotal(){
   // del numero anterior. El guardado ya estaba bloqueado; lo que faltaba era
   // que la pantalla no mostrara un total que nadie puede cobrar.
   // Decidido con James el 3 dic 2026.
+  // La visibilidad del Override se refresca en cada calculo: renderIdentity()
+  // no corre en cada paso, asi que la caja se quedaba visible sin modo admin.
+  if(typeof refreshOverrideBox==='function')refreshOverrideBox();
   const sinInvitados=(!state.guestRange||!num(state.numGuests));
   if(!state.isLoaded&&sinInvitados){
     p.venue=0;p.catering=0;p.decor=0;p.entertainment=0;p.photo=0;
@@ -4122,7 +4127,15 @@ function hasChanges(){
   // the stored value, which caused false "changes" and spawned duplicate COT#s.
   // Reservation Details (Country/State/City/Home Address) are intentionally NOT
   // here, so filling them alone never counts as a change.
-  const keys=['Client Name','Phone','Email','Event Date','Guests','Event Type','Full Package','Venue Tier','Catering Line','Catering Plan','Decor Plan','Decor Honor Tier','Decor Dining Tier','Decor CP Tier','Decor CP Type','Decor Extras Tier','Decor Legacy Price','Entertainment Plan','Sound Plan','Photo Plan','Photo Tier','Photo Video','Photo Shoot','Special Conditions','Internal Note','Price Override'];
+  // 'Addons Detail' faltaba: agregar extras no contaba como cambio, asi que
+  // guardar una cotizacion cargada respondia 'No changes detected' y no se
+  // guardaba nada. Tampoco contaban el descuento manual, la sede, la hora ni
+  // los ninos. Agregados los 13 campos del usuario que faltaban.
+  // Country/State/City/Client Home Address siguen FUERA a proposito: llenar
+  // solo los datos de reserva no debe contar como cambio.
+  // Corregido con James el 3 dic 2026.
+  const keys=['Client Name','Phone','Email','Event Date','Guests','Event Type','Full Package','Venue Tier','Catering Line','Catering Plan','Decor Plan','Decor Honor Tier','Decor Dining Tier','Decor CP Tier','Decor CP Type','Decor Extras Tier','Decor Legacy Price','Entertainment Plan','Sound Plan','Photo Plan','Photo Tier','Photo Video','Photo Shoot','Special Conditions','Internal Note','Price Override',
+    'Addons Detail','Manual Disc Pct','Manual Disc Reason','Event Location','External Venue Address','Event Sub-Type','Children','Event Start Time','Event End Time','Decor Honor Type','Photo Prints','Client Type','Day Rate Applied'];
   const norm=v=>String(v==null?'':v).trim();
   return keys.some(k=>norm(cur[k])!==norm(state.loadedSnapshot[k]));
 }
@@ -4856,6 +4869,23 @@ function buildDiscountDetail(){
 function fmtPDFMoney(n){return '$'+(parseFloat(n)||0).toLocaleString('en-US',{minimumFractionDigits:0,maximumFractionDigits:0});}
 
 function generatePDF(){
+  // Un documento solo se entrega de una cotizacion que ESTA en la hoja.
+  // Antes se podia generar el PDF de algo nunca guardado, o con cambios sin
+  // guardar: el cliente se llevaba un papel con un precio que no existe en la
+  // base. James, 3 dic 2026: 'no se pueden entregar un documento de algo que
+  // no se cotizo'. La prueba de guardado es encontrar el COT# en la hoja, no
+  // que exista el numero: el numero se asigna antes de guardar.
+  const enLaHoja=(state.allQuotations||[]).some(function(q){
+    return String(q['COT#']||'')===String(state.cotNumber||'')&&String(state.cotNumber||'')!=='';
+  });
+  if(!enLaHoja){
+    showToast('Guarde la cotizacion antes de generar el documento \u2014 todavia no esta en la base','error');
+    return;
+  }
+  if(state.wasLoaded&&hasChanges()){
+    showToast('Hay cambios sin guardar \u2014 guarde primero para que el documento diga lo mismo que la base','error');
+    return;
+  }
   closeBanners();
   const isRes=state.status==='reserved';
   const cotNum=state.cotNumber||'—';
