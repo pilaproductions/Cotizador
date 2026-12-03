@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cardona Hall — Quotation System v73</title>
+<title>Cardona Hall — Quotation System v75</title>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600;700&family=Montserrat:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{--gold:#C9A84C;--gold-light:#E8D5A3;--gold-pale:#FDF8EE;--gold-border:#D4B86A;--black:#0A0A0A;--dark:#1A1A1A;--dark2:#242424;--gray:#5A5A5A;--gray-light:#F5F5F5;--white:#FFFFFF;--red:#8B2020;--red-light:#FDECEA;--green:#1E5C2E;--green-light:#EAF4ED;--blue:#1A3A6B;--orange:#B85C00;--orange-light:#FFF3E0;}
@@ -205,7 +205,7 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
 
 <div class="page">
 <div class="header">
-  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v73</span></div></div>
+  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v75</span></div></div>
   <div class="header-right">
     <div class="cot-box" id="cotNumber">COT-—</div>
     <div class="cot-meta">Created: <span id="createdDate">—</span> &nbsp;·&nbsp; Status: <span class="status-pill" id="statusPill">NEW</span></div>
@@ -227,6 +227,7 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
   <button class="step-btn" data-step="5" onclick="goToStep(5)">5 &middot; Close</button>
 </div>
 <div id="ruleStatusBar" style="display:none;padding:8px 28px;font-size:10px;font-weight:600;letter-spacing:0.3px;line-height:1.7;border-bottom:1px solid #E8E8E8"></div>
+<div id="adminBanner" style="display:none;margin:8px 28px;padding:8px 14px;font-size:11px;font-weight:700;letter-spacing:1.5px;background:var(--red);color:#fff;border-left:4px solid #5a0000">&#9888; MODO ADMINISTRADOR ACTIVO &#8212; <span id="adminBannerReason"></span></div>
 <div id="lockBanner" style="display:none;margin:8px 28px;padding:6px 12px;font-size:10px;font-weight:600;letter-spacing:0.5px;background:var(--orange-light);color:var(--orange);border-left:3px solid var(--orange)">RESERVED &#8212; read only. Use Repeat Event to start a new quotation from this one.</div>
 
 <div class="step-pane show" id="pane-1">
@@ -973,7 +974,7 @@ function fmtMoney(n){return n?'$'+Math.round(n).toLocaleString():'—';}
 
 // ── INIT ───────────────────────────────────────────────────
 window.onload=async()=>{
-  state.createdDate='';state.publicToken='';
+  state.createdDate='';state.publicToken='';state.tokenOwner='';
   document.getElementById('createdDate').textContent=new Date().toLocaleDateString('en-US');
   showLoading('Connecting to database...');
   await loadCatalogs();
@@ -1016,6 +1017,15 @@ function renderIdentity(){
   if(pill){
     if(adminMode()){pill.textContent='ADMIN';pill.style.color='var(--red)';pill.style.borderColor='var(--red)';}
     else{pill.textContent=statusLabel(state.status);pill.style.color='';pill.style.borderColor='';}
+  }
+  // El pill solo no se ve: James estuvo en modo admin sin notarlo. Banda roja
+  // fija mientras este activo, con la razon que se escribio al entrar.
+  // Decidido con James el 3 dic 2026.
+  const ab=document.getElementById('adminBanner');
+  if(ab){
+    ab.style.display=adminMode()?'block':'none';
+    const rs=document.getElementById('adminBannerReason');
+    if(rs)rs.textContent=String(state.adminReason||'sin razon registrada');
   }
 }
 function guestCap(){
@@ -2129,7 +2139,7 @@ async function repeatEvent(cotNum){
   applyStatusLock();
   showLoading('Preparing new quotation...');
   await loadAllQuotations();await generateCotNumber();
-  state.createdDate='';state.publicToken='';
+  state.createdDate='';state.publicToken='';state.tokenOwner='';
   document.getElementById('createdDate').textContent=new Date().toLocaleDateString('en-US');
   hideLoading();
   calcTotal();renderIdentity();updateReserveButton();
@@ -2465,11 +2475,15 @@ function updateAutoTables(){
   document.getElementById('decorDiningTablesDisplay').textContent=disp;
   document.getElementById('decorCPTablesDisplay').textContent=disp;
   const ftd=document.getElementById('framesTablesDisplay');if(ftd)ftd.textContent=disp;
-  // Los add-ons por mesa o por invitado que vinieron de un bundle se recalculan
-  // cuando cambia el numero de mesas, salvo que se haya escrito un precio.
-  ['entertainment','photo'].forEach(function(dv){
-    (state.addons[dv]||[]).forEach(function(r){if(r.auto&&r.addonId)r.price=addonPrice(r.addonId);});
-  });
+  // Aqui NO se repricean add-ons. Este bucle lo hacia sin mirar r.included ni
+  // el Price_Mode, asi que los add-ons que el bundle de Photo entrega en $0
+  // (Gallery y Same Day) pasaban a precio de lista con solo tocar el contador
+  // de invitados, y no volvian a cero: 100 -> 120 -> 100 dejaba el quote $830
+  // mas caro que al empezar, con el cliente al frente. Ademas corrompia los
+  // precios congelados al abrir un registro, porque loadQuotation tambien
+  // llama aqui. El repricio vive en recalcAutoAddons(), que si tiene las
+  // reglas: salta included y solo toca per_table y per_guest.
+  // Corregido con James el 3 dic 2026.
 }
 
 // El select muestra la ETIQUETA (Sweet 16) y guarda el VALOR INTERNO
@@ -4080,7 +4094,17 @@ function money2(v){const n=num(v);return Math.round(n*100)/100;}
 function collectData(){
   // Se genera una sola vez y se arrastra en las revisiones: el link que ya
   // tiene el cliente debe seguir sirviendo y mostrar la version vigente.
-  if(!state.publicToken)state.publicToken=newPublicToken();
+  // PERO no puede cruzar de cliente. COT-2026-117 era ZTEST 20 y al cambiarle
+  // el nombre y guardar, COT-2026-120 y 121 quedaron con SU MISMO token bajo
+  // ZTEST 21: el link de un cliente mostraba la cotizacion de otro.
+  // state.tokenOwner guarda de quien es el token, asi que la reemision es
+  // idempotente y no cambia el token en cada llamada a hasChanges().
+  // Corregido con James el 3 dic 2026.
+  const _cn=String((document.getElementById('clientName')||{}).value||'').trim().toLowerCase();
+  if(state.publicToken&&state.tokenOwner&&_cn&&_cn!==state.tokenOwner){
+    state.publicToken=newPublicToken();state.tokenOwner=_cn;
+  }
+  if(!state.publicToken){state.publicToken=newPublicToken();state.tokenOwner=_cn;}
   return{
     'COT#':state.cotNumber,
     'RES#':state.resNumber||'',
@@ -4266,7 +4290,7 @@ async function resetForm(){
   });
   showLoading('Preparing new quotation...');
   await loadAllQuotations();await generateCotNumber();
-  state.createdDate='';state.publicToken='';
+  state.createdDate='';state.publicToken='';state.tokenOwner='';
   document.getElementById('createdDate').textContent=new Date().toLocaleDateString('en-US');
   renderIdentity();
   hideLoading();
@@ -4381,6 +4405,7 @@ function loadQuotation(cotNum){
   // La fecha de emision y el vencimiento se congelan con el registro: reabrir
   // una cotizacion vieja no puede reiniciarle la validez.
   state.publicToken=rec['Public_Token']||'';
+  state.tokenOwner=String(rec['Client Name']||'').trim().toLowerCase();
   state.createdDate=rec['Created Date']||'';
   if(state.createdDate){
     const el=document.getElementById('createdDate');
