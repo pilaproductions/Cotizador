@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cardona Hall — Quotation System v79</title>
+<title>Cardona Hall — Quotation System v82</title>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600;700&family=Montserrat:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{--gold:#C9A84C;--gold-light:#E8D5A3;--gold-pale:#FDF8EE;--gold-border:#D4B86A;--black:#0A0A0A;--dark:#1A1A1A;--dark2:#242424;--gray:#5A5A5A;--gray-light:#F5F5F5;--white:#FFFFFF;--red:#8B2020;--red-light:#FDECEA;--green:#1E5C2E;--green-light:#EAF4ED;--blue:#1A3A6B;--orange:#B85C00;--orange-light:#FFF3E0;}
@@ -205,7 +205,7 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
 
 <div class="page">
 <div class="header">
-  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v79</span></div></div>
+  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v82</span></div></div>
   <div class="header-right">
     <div class="cot-box" id="cotNumber">COT-—</div>
     <div class="cot-meta">Created: <span id="createdDate">—</span> &nbsp;·&nbsp; Status: <span class="status-pill" id="statusPill">NEW</span></div>
@@ -1020,7 +1020,11 @@ function docReady(){
   if(!cot)return false;
   const enLaHoja=(state.allQuotations||[]).some(function(q){return String(q['COT#']||'')===cot;});
   if(!enLaHoja)return false;
-  if(state.wasLoaded&&hasChanges())return false;
+  // Sin snapshot no hay 'cambio': hay falta de comparacion. Pasaba dos veces,
+  // y en las dos el boton quedaba muerto: durante la carga, porque el ultimo
+  // calcTotal() corre ANTES de crear loadedSnapshot; y al reservar, porque
+  // reserveQuotation lo pone en null y wasLoaded sigue true. B8-04, 3 dic 2026.
+  if(state.wasLoaded&&state.loadedSnapshot&&hasChanges())return false;
   return true;
 }
 function refreshDocButton(){
@@ -3920,7 +3924,7 @@ function renderAddons(division){
       <select${dis} onchange="onAddonSelect('${division}','${row.id}',this.value)" style="flex:1;height:26px;font-size:11px">${opts}</select>
       ${typeField}${badge}
       ${inc
-        ? `<span style="min-width:104px;height:26px;line-height:26px;font-size:10px;text-align:right;color:#6EC98A;font-weight:600;white-space:nowrap" title="Incluido en el plan">Included${row.addonId?` <span style="color:#7a7a7a;font-weight:400">${fmtMoney(addonPrice(row.addonId))}</span>`:''}</span>`
+        ? `<span style="min-width:104px;height:26px;line-height:26px;font-size:10px;text-align:right;color:#6EC98A;font-weight:600;white-space:nowrap" title="Incluido en el plan">Included${row.addonId?`<span style="color:#7a7a7a;font-weight:400;margin-left:7px">${fmtMoney(addonPrice(row.addonId))}</span>`:''}</span>`
         : `<input type="number"${dis} placeholder="$" value="${row.price||''}" oninput="onAddonPrice('${division}','${row.id}',this.value)" style="width:70px;height:26px;font-size:11px;text-align:right">`}
       ${lock?'':`<button onclick="removeAddonRow('${division}','${row.id}')" style="width:24px;height:26px;background:#3a1a1a;color:#c88;border:none;border-radius:4px;cursor:pointer">✕</button>`}
     </div>`;
@@ -4755,6 +4759,8 @@ function loadQuotation(cotNum){
   state.wasLoaded=true;
   state.loadedSnapshot={...collectData()};
   document.getElementById('btnExportPDF').style.display='inline-flex';
+  // Despues del snapshot, no antes: aqui el veredicto ya es el definitivo.
+  refreshDocButton();
   // Repeat Event solo tiene sentido sobre una reservada: la cotizada se edita.
   document.getElementById('btnRepeat').style.display=isLockedStatus()?'inline-flex':'none';
   goToStep(1);
@@ -4864,7 +4870,14 @@ async function confirmReservation(){
   //     via append-only status change (fills RES# + Reservation Details).
   //  B) New quotation, or loaded + quotation CHANGED → generate a NEW COT#,
   //     save it as a new quotation, then reserve that one.
-  const reserveOnSame = state.isLoaded && !hasChanges();
+  // isLoaded es la bandera de PRECIOS CONGELADOS y markEdited() la apaga con
+  // cualquier clic, incluso uno que no cambia nada. Con ella, cargar una
+  // cotizacion, tocar un campo y reservar generaba una COT# nueva y dejaba la
+  // fila original en 'quoted' para siempre. Ahi nacen los COT#/RES# duplicados.
+  // wasLoaded es la correcta: sobrevive a markEdited, y hasChanges() ya dice si
+  // de verdad cambio algo. El comentario de la ruta B abajo ya lo decia.
+  // Corregido con James el 3 dic 2026.
+  const reserveOnSame = state.wasLoaded && !hasChanges();
   console.log('[reserve] isLoaded:',state.isLoaded,'| hasChanges:',hasChanges(),'| path:',reserveOnSame?'A (reserveInPlace, same COT#)':'B (new COT#)');
 
   showConfirm('Confirm Reservation','Confirm reservation for '+document.getElementById('clientName').value+'? This cannot be undone.',async()=>{
@@ -4909,6 +4922,7 @@ async function confirmReservation(){
     renderIdentity();
     updateReserveButton();
     document.getElementById('btnExportPDF').style.display='inline-flex';
+    refreshDocButton();
     showToast('✓ Reservation confirmed — '+state.resNumber,'success');
   });
 }
@@ -5096,6 +5110,29 @@ function generatePDF(){
       .map(function(x){return featLines(featuresFor(division,x[0],x[1]),x[0]);}).join('');
     return h?'<div class="fblk">'+h+'</div>':'';
   }
+  // Un extra decide su lugar por su ORIGEN, no por su precio.
+  // El que viene CON el paquete pertenece a lo que el paquete incluye, asi que
+  // se lee dentro de su bloque de categoria como Included. El que el vendedor
+  // agrega A MANO en el paso de extras es un cargo, y va en el summary con su
+  // precio. Antes los dos salian revueltos en un solo bloque Add-Ons del
+  // summary, y los del paquete en $0, que se leia como un add-on sin valor.
+  // Decidido con James el 3 dic 2026.
+  function addonsOf(divKey,wantIncluded){
+    return (state.addons[divKey]||[]).filter(function(a){
+      if(!(a.name||a.price))return false;
+      const inc=(a.included===true);
+      return wantIncluded?inc:!inc;
+    });
+  }
+  function inclAddonBlock(divKey){
+    const ls=addonsOf(divKey,true);
+    if(!ls.length)return '';
+    const inner=ls.map(function(a){
+      return '<div class="fln"><span class="fnm">'+(a.name||'Add-on')+'</span>'+
+             '<span class="fvl">Included</span></div>';
+    }).join('');
+    return '<div class="fblk"><div class="fsub">Extras</div>'+inner+'</div>';
+  }
   const decorPairs=[['Main Table',honorTier],['Centerpieces',cpTier],['Dining Table',diningTier],['Add-Ons',extrasTier]];
   const photoPairs=[['Coverage',photoTier],['Video',photoVideo],['Photo Shoot',photoShoot]];
 
@@ -5114,6 +5151,7 @@ function generatePDF(){
     // Catering no vive en Package_Features: sale de Catering_Tiers y
     // Catering_Quantities, ya resuelto por cateringFeatureRows().
     rows+=(function(){const h=featLines(cateringFeatureRows(cPlan),'');return h?'<div class="fblk">'+h+'</div>':'';})();
+    rows+=inclAddonBlock('catering');
   }else{
     rows+=svcRow(COL.catering,COL.cateringName,'Catering','','','Catering',COL.catering,true);
   }
@@ -5124,6 +5162,7 @@ function generatePDF(){
     // Full decor plan chosen -> tagline
     rows+=svcRow(COL.decor,COL.decorName,'Design & Decor',capitalize(decorPlan),tagFor('Decor',capitalize(decorPlan)),decorSection,COL.decorName,false);
     rows+=featMulti('Decor',decorPairs);
+    rows+=inclAddonBlock('decor');
   }else if(honorTier||diningTier||cpTier||extrasTier){
     // Loose subdivisions -> describe what was chosen
     let parts=[];
@@ -5133,6 +5172,7 @@ function generatePDF(){
     if(extrasTier)parts.push('Extras ('+capitalize(extrasTier)+')');
     rows+=svcRow(COL.decor,COL.decorName,'Design & Decor','Selected pieces',parts.join(' · '),decorSection,COL.decorName,false);
     rows+=featMulti('Decor',decorPairs);
+    rows+=inclAddonBlock('decor');
   }else{
     rows+=svcRow(COL.decor,COL.decorName,'Design & Decor','','','The Pilab Productions Line',COL.decor,true);
   }
@@ -5142,10 +5182,12 @@ function generatePDF(){
   if(entPlan){
     rows+=svcRow(COL.ent,COL.ent,'Entertainment',capitalize(entPlan),tagFor('Entertainment',capitalize(entPlan)),secFor('Entertainment',capitalize(entPlan))||entSection,COL.ent,false);
     rows+=featBlock('Entertainment','',entPlan,'');
+    rows+=inclAddonBlock('entertainment');
   }else if(soundPlan){
     const sLbl=soundLabel[soundPlan]||'Sound';
     rows+=svcRow(COL.ent,COL.ent,'Entertainment',sLbl,tagFor('Entertainment',sLbl),secFor('Entertainment',sLbl)||entSection,COL.ent,false);
     rows+=featBlock('Entertainment','',sLbl,'');
+    rows+=inclAddonBlock('entertainment');
   }else{
     rows+=svcRow(COL.ent,COL.ent,'Entertainment','','',entSection,COL.ent,true);
   }
@@ -5160,10 +5202,12 @@ function generatePDF(){
     const tagline=baseTag+(extra.length?'  ·  '+extra.join(' · '):'');
     rows+=svcRow(COL.photo,COL.photo,'Photo & Video',capitalize(photoPlan),tagline,secFor('Photo',capitalize(photoTier||photoPlan))||phoSection,COL.photo,false);
     rows+=featMulti('Photo',photoPairs);
+    rows+=inclAddonBlock('photo');
   }else if(photoShoot){
     const shootTierName='Photo Shoot '+capitalize(photoShoot);
     rows+=svcRow(COL.photo,COL.photo,'Photo & Video','Photo Shoot',tagFor('Photo',shootTierName),phoSection,COL.photo,false);
     rows+=featBlock('Photo','Photo Shoot',photoShoot,'Photo Shoot');
+    rows+=inclAddonBlock('photo');
   }else if(state.prices.photo>0){
     // El nivel guardado ya no esta activo, asi que los selects quedaron vacios.
     // No se puede imprimir "Not included" mientras se cobra: se lee la fila guardada.
@@ -5184,8 +5228,10 @@ function generatePDF(){
   const allAddons=[];
   [['catering','Catering'],['decor','Design & Decor'],['entertainment','Entertainment'],['photo','Photo & Video']]
    .forEach(function(d){
-    (state.addons[d[0]]||[]).forEach(function(a){
-      if(a.name||a.price)allAddons.push({name:a.name||'Add-on',div:d[1],price:a.price||0});
+    // Solo los agregados a mano. Los del paquete ya se leyeron como Included
+    // dentro de su bloque de categoria, arriba.
+    addonsOf(d[0],false).forEach(function(a){
+      allAddons.push({name:a.name||'Add-on',div:d[1],price:a.price||0});
     });
   });
 
