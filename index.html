@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cardona Hall — Quotation System v86</title>
+<title>Cardona Hall — Quotation System v88</title>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600;700&family=Montserrat:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{--gold:#C9A84C;--gold-light:#E8D5A3;--gold-pale:#FDF8EE;--gold-border:#D4B86A;--black:#0A0A0A;--dark:#1A1A1A;--dark2:#242424;--gray:#5A5A5A;--gray-light:#F5F5F5;--white:#FFFFFF;--red:#8B2020;--red-light:#FDECEA;--green:#1E5C2E;--green-light:#EAF4ED;--blue:#1A3A6B;--orange:#B85C00;--orange-light:#FFF3E0;}
@@ -205,7 +205,7 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
 
 <div class="page">
 <div class="header">
-  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v86</span></div></div>
+  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v88</span></div></div>
   <div class="header-right">
     <div class="cot-box" id="cotNumber">COT-—</div>
     <div class="cot-meta">Created: <span id="createdDate">—</span> &nbsp;·&nbsp; Status: <span class="status-pill" id="statusPill">NEW</span></div>
@@ -1278,7 +1278,17 @@ function packDecorLegacy(){
 }
 function unpackDecorLegacy(txt){
   const map={};
-  String(txt||'').split(';').forEach(function(pair){
+  // Formato viejo: la celda guardaba el numero pelado ('2000'), sin clave.
+  // Son 9 de los 11 registros con Decor Legacy en la hoja, COT-2026-083 entre
+  // ellos, que esta RESERVADO. Sin esto su precio no carga y el vendedor ve el
+  // campo vacio. Un numero solo siempre significo la barra completa, que es
+  // lo que hoy se escribe como total=. James, 3 dic 2026.
+  const crudo=String(txt==null?'':txt).trim();
+  if(crudo&&crudo.indexOf('=')<0){
+    const n=parseFloat(crudo);
+    if(isFinite(n)&&n>0)map['total']=String(n);
+  }
+  crudo.split(';').forEach(function(pair){
     const kv=pair.split('=');
     if(kv.length===2)map[kv[0].trim()]=kv[1].trim();
   });
@@ -4698,8 +4708,14 @@ function loadQuotation(cotNum){
   document.getElementById('decorCPType').value=rCPType;
   document.getElementById('decorCPType').disabled=(!rCPTier||rCPTier==='legacy');
   document.getElementById('decorExtrasTier').value=rec['Decor Extras Tier']||'';
-  unpackDecorLegacy(rec['Decor Legacy Price']||'');
+  // ORDEN: primero el plan, despues los valores. unpackDecorLegacy termina
+  // llamando a showLegacyDecorFields(), que borra decorLegTotal cuando
+  // state.decorPlan no es 'legacy'. Como el plan se fijaba en la linea de
+  // ABAJO, la funcion borraba el valor que acababa de escribir: el campo del
+  // paso 3 quedaba vacio mientras el paso 5 mostraba el precio congelado del
+  // registro. Reproducido con COT-2026-111 (total=3000). James, 3 dic 2026.
   setDecorPlanInternal(decorPlan,true);// skipValueOverwrite — values already set above
+  unpackDecorLegacy(rec['Decor Legacy Price']||'');
 
   // ── Step 8: Block 6 — Entertainment ──
   const entPlanVal=rec['Entertainment Plan']||'';
