@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cardona Hall — Quotation System v88</title>
+<title>Cardona Hall — Quotation System v89</title>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600;700&family=Montserrat:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{--gold:#C9A84C;--gold-light:#E8D5A3;--gold-pale:#FDF8EE;--gold-border:#D4B86A;--black:#0A0A0A;--dark:#1A1A1A;--dark2:#242424;--gray:#5A5A5A;--gray-light:#F5F5F5;--white:#FFFFFF;--red:#8B2020;--red-light:#FDECEA;--green:#1E5C2E;--green-light:#EAF4ED;--blue:#1A3A6B;--orange:#B85C00;--orange-light:#FFF3E0;}
@@ -205,7 +205,7 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
 
 <div class="page">
 <div class="header">
-  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v88</span></div></div>
+  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v89</span></div></div>
   <div class="header-right">
     <div class="cot-box" id="cotNumber">COT-—</div>
     <div class="cot-meta">Created: <span id="createdDate">—</span> &nbsp;·&nbsp; Status: <span class="status-pill" id="statusPill">NEW</span></div>
@@ -229,6 +229,16 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
 <div id="ruleStatusBar" style="display:none;padding:8px 28px;font-size:10px;font-weight:600;letter-spacing:0.3px;line-height:1.7;border-bottom:1px solid #E8E8E8"></div>
 <div id="adminBanner" style="display:none;margin:8px 28px;padding:8px 14px;font-size:11px;font-weight:700;letter-spacing:1.5px;background:var(--red);color:#fff;border-left:4px solid #5a0000">&#9888; MODO ADMINISTRADOR ACTIVO &#8212; <span id="adminBannerReason"></span></div>
 <div id="lockBanner" style="display:none;margin:8px 28px;padding:6px 12px;font-size:10px;font-weight:600;letter-spacing:0.5px;background:var(--orange-light);color:var(--orange);border-left:3px solid var(--orange)">RESERVED &#8212; read only. Use Repeat Event to start a new quotation from this one.</div>
+<div id="deliveryBand" style="display:none;margin:8px 28px;padding:10px 14px;background:#0D1A0D;border:1px solid #2A4A2A">
+  <div style="font-size:9px;letter-spacing:2px;text-transform:uppercase;color:#6EC98A;font-weight:700;margin-bottom:6px">Propuesta para entregar<span id="dlvCot" style="color:#888;letter-spacing:1px;font-weight:600"></span></div>
+  <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+    <input id="dlvLink" type="text" readonly style="flex:1;min-width:240px;background:#111;border:1px solid #333;color:#CCC;font-family:'Montserrat',sans-serif;font-size:11px;padding:6px 8px;outline:none">
+    <button class="btn btn-outline" onclick="copyDeliveryLink()">Copiar</button>
+    <button class="btn btn-gold" onclick="waDelivery('es')">WhatsApp ES</button>
+    <button class="btn btn-gold" onclick="waDelivery('en')">WhatsApp EN</button>
+  </div>
+  <div id="dlvNote" style="font-size:9px;color:#B85C00;margin-top:6px;font-style:italic"></div>
+</div>
 
 <div class="step-pane show" id="pane-1">
 <!-- BLOCK 1: GENERAL INFO -->
@@ -1082,6 +1092,7 @@ function renderIdentity(){
     const rs=document.getElementById('adminBannerReason');
     if(rs)rs.textContent=String(state.adminReason||'sin razon registrada');
   }
+  if(typeof renderDelivery==='function')renderDelivery();
 }
 function guestCap(){
   const g=(catalog.businessRules&&catalog.businessRules.guest_cap)||{};
@@ -2179,6 +2190,84 @@ async function saveAppliedOverrides(cotNum,resNum){
 }
 
 function ruleGroup(g){return (catalog.businessRules&&catalog.businessRules[g])||{};}
+// Lectura de TEXTO de Business_Rules, mismo camino que ruleNum: ignora
+// mayusculas en la clave y devuelve cadena vacia si la fila no esta.
+function ruleStr(group,name){
+  const g=ruleGroup(group), k=String(name||'').toLowerCase();
+  let out='';
+  Object.keys(g).forEach(function(x){if(String(x).toLowerCase()===k)out=String(g[x]==null?'':g[x]);});
+  return out;
+}
+// ── ENTREGA DE LA PROPUESTA ────────────────────────────────────────────────
+// Vive FUERA de state a proposito: saveQuotation() termina en resetForm(), que
+// borra state.publicToken, asi que un enlace leido del estado desapareceria en
+// el instante en que se necesita. Esto guarda la cotizacion recien guardada y
+// sobrevive a la limpieza del formulario.
+let lastDelivery={cot:'',token:'',name:'',phone:''};
+function setDelivery(cot,token,name,phone){
+  lastDelivery={cot:String(cot||''),token:String(token||''),
+                name:String(name||''),phone:String(phone||'')};
+}
+function clearDelivery(){lastDelivery={cot:'',token:'',name:'',phone:''};}
+// La URL base sale de Business_Rules proposal/base_url. Sin fila no hay enlace:
+// antes nada que una URL inventada en el codigo.
+function proposalLink(token){
+  const base=ruleStr('proposal','base_url').trim();
+  if(!base||!token)return '';
+  return base+(base.indexOf('?')>-1?'&':'?')+'t='+encodeURIComponent(token);
+}
+function firstName(full){return String(full||'').trim().split(/\s+/)[0]||'';}
+// El telefono del formulario viene como (000) 000-0000. wa.me lo quiere en
+// digitos con prefijo de pais, y el prefijo sale de la hoja, no del codigo.
+function waDigits(){
+  const d=String(lastDelivery.phone||'').replace(/[^0-9]/g,'');
+  if(!d)return '';
+  const cc=String(ruleNum('proposal','wa_country_code')||'').replace(/[^0-9]/g,'');
+  return (cc&&d.length<=10)?cc+d:d;
+}
+function renderDelivery(){
+  const band=document.getElementById('deliveryBand');if(!band)return;
+  const link=proposalLink(lastDelivery.token);
+  if(!link){band.style.display='none';return;}
+  band.style.display='block';
+  const i=document.getElementById('dlvLink');if(i)i.value=link;
+  const c=document.getElementById('dlvCot');
+  if(c)c.textContent=(lastDelivery.cot?'  \u00b7  '+lastDelivery.cot:'')+
+                     (lastDelivery.name?'  \u00b7  '+lastDelivery.name:'');
+  const n=document.getElementById('dlvNote');
+  if(n)n.textContent=waDigits()?'':'Sin telefono valido en el registro \u2014 WhatsApp no se puede armar. Use Copiar.';
+}
+function copyDeliveryLink(){
+  const el=document.getElementById('dlvLink');
+  if(!el||!el.value){showToast('No hay propuesta guardada','warn');return;}
+  el.focus();el.select();
+  let ok=false;
+  try{ok=document.execCommand('copy');}catch(e){ok=false;}
+  if(ok){showToast('Enlace copiado','success');return;}
+  if(navigator.clipboard&&navigator.clipboard.writeText){
+    navigator.clipboard.writeText(el.value).then(
+      function(){showToast('Enlace copiado','success');},
+      function(){showToast('No se pudo copiar \u2014 esta seleccionado, use Ctrl+C','warn');});
+    return;
+  }
+  showToast('No se pudo copiar \u2014 esta seleccionado, use Ctrl+C','warn');
+}
+// El texto del mensaje sale de Business_Rules proposal/wa_message_es|en, con
+// \n literal de dos caracteres para que el pegado a la hoja no se parta en
+// filas. Aqui se convierte en salto real.
+function waDelivery(lang){
+  const link=proposalLink(lastDelivery.token);
+  if(!link){showToast('No hay propuesta guardada','warn');return;}
+  const numero=waDigits();
+  if(!numero){showToast('Sin telefono valido en el registro','warn');return;}
+  const key='wa_message_'+(String(lang)==='en'?'en':'es');
+  const tpl=ruleStr('proposal',key);
+  if(!tpl){showToast('Falta Business_Rules proposal/'+key,'error');return;}
+  const msg=tpl.replace(/\\n/g,'\n')
+              .replace(/\{name\}/g,firstName(lastDelivery.name))
+              .replace(/\{link\}/g,link);
+  window.open('https://wa.me/'+numero+'?text='+encodeURIComponent(msg),'_blank');
+}
 function ruleOverridable(g){return !!(catalog.ruleOverridable&&catalog.ruleOverridable[g]);}
 function isLockedStatus(){return ['reserved','date_change'].includes(String(state.status||'').toLowerCase());}
 function applyStatusLock(){
@@ -4400,6 +4489,10 @@ async function saveQuotation(){
     }
     // B2: after saving, CLEAR the form (quoting is done; to reserve, load it back
     // via Load Quotation). Show the saved number so nothing feels lost.
+    // La entrega se captura ANTES de resetForm(), que borra el token.
+    setDelivery(savedNum,state.publicToken,
+                (document.getElementById('clientName')||{}).value,
+                (document.getElementById('phone')||{}).value);
     showToast('✓ Saved — '+savedNum+'. Form cleared for a new quotation.','success');
     await resetForm();
   }
@@ -4408,7 +4501,7 @@ async function saveQuotation(){
 
 async function newQuotation(){
   closeBanners();
-  showConfirm('New Quotation','Start new quotation? Current form will be cleared.',async()=>{await resetForm();});
+  showConfirm('New Quotation','Start new quotation? Current form will be cleared.',async()=>{clearDelivery();await resetForm();});
 }
 
 // Clears the whole form and prepares a fresh quotation number. Used by
@@ -4603,6 +4696,7 @@ function loadQuotation(cotNum){
   // La fecha de emision y el vencimiento se congelan con el registro: reabrir
   // una cotizacion vieja no puede reiniciarle la validez.
   state.publicToken=rec['Public_Token']||'';
+  setDelivery(rec['COT#'],rec['Public_Token'],rec['Client Name'],rec['Phone']);
   state.tokenOwner=String(rec['Client Name']||'').trim().toLowerCase();
   state.createdDate=rec['Created Date']||'';
   if(state.createdDate){
