@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cardona Hall — Quotation System v89</title>
+<title>Cardona Hall — Quotation System v90</title>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600;700&family=Montserrat:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{--gold:#C9A84C;--gold-light:#E8D5A3;--gold-pale:#FDF8EE;--gold-border:#D4B86A;--black:#0A0A0A;--dark:#1A1A1A;--dark2:#242424;--gray:#5A5A5A;--gray-light:#F5F5F5;--white:#FFFFFF;--red:#8B2020;--red-light:#FDECEA;--green:#1E5C2E;--green-light:#EAF4ED;--blue:#1A3A6B;--orange:#B85C00;--orange-light:#FFF3E0;}
@@ -201,11 +201,19 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
   <div id="adminErr" style="display:none;font-size:10px;font-weight:600;color:var(--red);margin:6px 0"></div>
   <div class="confirm-btns" style="margin-top:12px"><button class="confirm-no" onclick="closeAdminModal()">Cancel</button><button class="confirm-yes" onclick="activateAdmin()">Activate</button></div>
 </div></div></div>
+<div class="modal-overlay" id="qrOverlay"><div class="modal" style="width:auto;max-width:94vw">
+  <div class="modal-header"><div class="modal-title">Escanee para llevarse la propuesta</div>
+    <button class="modal-close" onclick="closeQr()">&times;</button></div>
+  <div class="modal-body" style="text-align:center">
+    <canvas id="qrCanvas" style="image-rendering:pixelated;max-width:100%;height:auto"></canvas>
+    <div id="qrCaption" style="font-size:12px;color:#555;margin-top:10px;letter-spacing:0.5px"></div>
+  </div>
+</div></div>
 <div class="toast" id="toast"></div>
 
 <div class="page">
 <div class="header">
-  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v89</span></div></div>
+  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v90</span></div></div>
   <div class="header-right">
     <div class="cot-box" id="cotNumber">COT-—</div>
     <div class="cot-meta">Created: <span id="createdDate">—</span> &nbsp;·&nbsp; Status: <span class="status-pill" id="statusPill">NEW</span></div>
@@ -236,6 +244,7 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
     <button class="btn btn-outline" onclick="copyDeliveryLink()">Copiar</button>
     <button class="btn btn-gold" onclick="waDelivery('es')">WhatsApp ES</button>
     <button class="btn btn-gold" onclick="waDelivery('en')">WhatsApp EN</button>
+    <button class="btn btn-outline" onclick="openQr()">QR</button>
   </div>
   <div id="dlvNote" style="font-size:9px;color:#B85C00;margin-top:6px;font-style:italic"></div>
 </div>
@@ -2198,6 +2207,231 @@ function ruleStr(group,name){
   Object.keys(g).forEach(function(x){if(String(x).toLowerCase()===k)out=String(g[x]==null?'':g[x]);});
   return out;
 }
+// ── Codificador QR, modo byte, nivel de correccion M, versiones 1 a 10 ──────
+// Tablas de bloques, alineacion e info de version: tomadas de la norma
+// (verificadas contra segno 1.6.6). Nada de datos de negocio aqui.
+var QR=(function(){
+  // [ [bloques, total, datos], ... ] por version, nivel M
+  var ECB={1:[[1,26,16]],2:[[1,44,28]],3:[[1,70,44]],4:[[2,50,32]],5:[[2,67,43]],
+           6:[[4,43,27]],7:[[4,49,31]],8:[[2,60,38],[2,61,39]],
+           9:[[3,58,36],[2,59,37]],10:[[4,69,43],[1,70,44]]};
+  // Centros de alineacion por el algoritmo de la norma, no por tabla: para
+  // v1..v10 reproduce exactamente los valores publicados.
+  function alignPos(v){
+    if(v<2)return [];
+    var count=Math.floor(v/7)+2, first=6, last=4*v+10;
+    if(count===2)return [first,last];
+    var step=Math.ceil((last-first)/(count-1)/2)*2, out=[first];
+    for(var i=count-2;i>=1;i--)out.push(last-i*step);
+    out.push(last);
+    return out;
+  }
+  // Info de version: BCH(18,6), generador 0x1F25, sin mascara.
+  function versionInfo(v){
+    var d=v<<12, g=0x1F25;
+    for(var i=17;i>=12;i--)if(d&(1<<i))d^=g<<(i-12);
+    return (v<<12)|d;
+  }
+
+  // GF(256), polinomio 0x11d
+  var EXP=new Array(512),LOG=new Array(256);
+  (function(){var x=1;for(var i=0;i<255;i++){EXP[i]=x;LOG[x]=i;x<<=1;if(x&0x100)x^=0x11d;}
+   for(var j=255;j<512;j++)EXP[j]=EXP[j-255];})();
+  function mul(a,b){return (a===0||b===0)?0:EXP[LOG[a]+LOG[b]];}
+
+  function genPoly(n){var g=[1];
+    for(var i=0;i<n;i++){var ng=new Array(g.length+1).fill(0);
+      for(var j=0;j<g.length;j++){ng[j]^=mul(g[j],1);ng[j+1]^=mul(g[j],EXP[i]);}
+      g=ng;}
+    return g;}
+  function ecBytes(data,n){
+    var g=genPoly(n), res=data.slice().concat(new Array(n).fill(0));
+    for(var i=0;i<data.length;i++){var c=res[i];if(c===0)continue;
+      for(var j=0;j<g.length;j++)res[i+j]^=mul(g[j],c);}
+    return res.slice(data.length);}
+
+  function dataCount(v){var t=0;ECB[v].forEach(function(g){t+=g[0]*g[2];});return t;}
+  function byteCap(v){var cb=(v<10)?8:16;return Math.floor((dataCount(v)*8-4-cb)/8);}
+
+  function size(v){return 17+4*v;}
+
+  // Mapa de modulos de funcion: 1 = reservado, y val guarda el color
+  function functionMap(v){
+    var n=size(v), f=[], m=[];
+    for(var i=0;i<n;i++){f.push(new Array(n).fill(0));m.push(new Array(n).fill(0));}
+    function fin(r,c){for(var i=-1;i<8;i++)for(var j=-1;j<8;j++){
+      var rr=r+i,cc=c+j;if(rr<0||cc<0||rr>=n||cc>=n)continue;
+      f[rr][cc]=1;
+      var on=(i>=0&&i<=6&&(j===0||j===6))||(j>=0&&j<=6&&(i===0||i===6))||(i>=2&&i<=4&&j>=2&&j<=4);
+      m[rr][cc]=on?1:0;}}
+    fin(0,0);fin(0,n-7);fin(n-7,0);
+    // timing
+    for(var i=8;i<n-8;i++){f[6][i]=1;m[6][i]=(i%2===0)?1:0;f[i][6]=1;m[i][6]=(i%2===0)?1:0;}
+    // alineacion
+    var ap=alignPos(v);
+    for(var a=0;a<ap.length;a++)for(var b=0;b<ap.length;b++){
+      var r=ap[a],c=ap[b];
+      if((r===6&&c===6)||(r===6&&c===n-7)||(r===n-7&&c===6))continue;
+      for(var i2=-2;i2<=2;i2++)for(var j2=-2;j2<=2;j2++){
+        f[r+i2][c+j2]=1;
+        var mx=Math.max(Math.abs(i2),Math.abs(j2));
+        m[r+i2][c+j2]=(mx===1)?0:1;}}
+    // modulo oscuro
+    f[4*v+9][8]=1;m[4*v+9][8]=1;
+    // areas de formato
+    for(var i3=0;i3<=8;i3++){if(!f[8][i3]){f[8][i3]=1;}if(!f[i3][8]){f[i3][8]=1;}}
+    for(var i4=0;i4<8;i4++){f[8][n-1-i4]=1;f[n-1-i4][8]=1;}
+    // area de version
+    if(v>=7){for(var i5=0;i5<6;i5++)for(var j5=0;j5<3;j5++){
+      f[i5][n-11+j5]=1;f[n-11+j5][i5]=1;}}
+    return {f:f,m:m,n:n};
+  }
+
+  function bitsToCodewords(text,v){
+    var bytes=[];for(var i=0;i<text.length;i++){var c=text.charCodeAt(i);
+      if(c>255)throw new Error('solo ASCII/latin1');bytes.push(c);}
+    var bits=[];
+    function push(val,len){for(var i=len-1;i>=0;i--)bits.push((val>>i)&1);}
+    push(4,4);                       // modo byte
+    push(bytes.length,(v<10)?8:16);  // contador
+    bytes.forEach(function(b){push(b,8);});
+    var cap=dataCount(v)*8;
+    if(bits.length>cap)throw new Error('no cabe');
+    var term=Math.min(4,cap-bits.length);push(0,term);
+    while(bits.length%8!==0)bits.push(0);
+    var cw=[];for(var k=0;k<bits.length;k+=8){var b2=0;for(var j=0;j<8;j++)b2=(b2<<1)|bits[k+j];cw.push(b2);}
+    var pad=[0xEC,0x11],pi=0;
+    while(cw.length<dataCount(v)){cw.push(pad[pi%2]);pi++;}
+    return cw;
+  }
+
+  function interleave(cw,v){
+    var groups=[],idx=0;
+    ECB[v].forEach(function(g){for(var i=0;i<g[0];i++){
+      groups.push({data:cw.slice(idx,idx+g[2]),ecn:g[1]-g[2]});idx+=g[2];}});
+    groups.forEach(function(g){g.ec=ecBytes(g.data,g.ecn);});
+    var out=[],maxD=0,maxE=0;
+    groups.forEach(function(g){maxD=Math.max(maxD,g.data.length);maxE=Math.max(maxE,g.ec.length);});
+    for(var i=0;i<maxD;i++)groups.forEach(function(g){if(i<g.data.length)out.push(g.data[i]);});
+    for(var i2=0;i2<maxE;i2++)groups.forEach(function(g){if(i2<g.ec.length)out.push(g.ec[i2]);});
+    return out;
+  }
+
+  function place(fm,codewords){
+    var n=fm.n,f=fm.f,m=fm.m.map(function(r){return r.slice();});
+    // Los bits de relleno salen de contar modulos libres, no de una tabla.
+    var bits=[];codewords.forEach(function(b){for(var i=7;i>=0;i--)bits.push((b>>i)&1);});
+    var free=0;for(var r=0;r<n;r++)for(var c=0;c<n;c++)if(!f[r][c])free++;
+    while(bits.length<free)bits.push(0);
+    var bi=0,up=true;
+    for(var col=n-1;col>0;col-=2){
+      if(col===6)col=5;
+      for(var k=0;k<n;k++){
+        var row=up?(n-1-k):k;
+        for(var d=0;d<2;d++){
+          var cc=col-d;
+          if(f[row][cc])continue;
+          m[row][cc]=bits[bi++]||0;
+        }
+      }
+      up=!up;
+    }
+    return m;
+  }
+
+  function maskFn(i,r,c){
+    switch(i){
+      case 0:return (r+c)%2===0;
+      case 1:return r%2===0;
+      case 2:return c%3===0;
+      case 3:return (r+c)%3===0;
+      case 4:return (Math.floor(r/2)+Math.floor(c/3))%2===0;
+      case 5:return (r*c)%2+(r*c)%3===0;
+      case 6:return ((r*c)%2+(r*c)%3)%2===0;
+      case 7:return ((r+c)%2+(r*c)%3)%2===0;
+    }
+  }
+
+  function fmtBits(mask){
+    var data=(0<<3)|mask;            // nivel M = 00
+    var d=data<<10, g=0x537;
+    for(var i=14;i>=10;i--)if(d&(1<<i))d^=g<<(i-10);
+    return ((data<<10)|d)^0x5412;
+  }
+
+  // Los 15 bits de formato van en dos copias, y el ORDEN importa: el bit i
+  // tiene una posicion fija en cada copia. Una version espejada deja el
+  // simbolo ilegible aunque el valor sea correcto.
+  function addFormat(m,n,mask){
+    var bits=fmtBits(mask);
+    for(var i=0;i<15;i++){
+      var b=(bits>>i)&1;
+      if(i<6)m[i][8]=b; else if(i<8)m[i+1][8]=b; else m[n-15+i][8]=b;
+      if(i<8)m[8][n-1-i]=b; else if(i===8)m[8][7]=b; else m[8][14-i]=b;
+    }
+    m[n-8][8]=1;
+  }
+  function addVersion(m,n,v){
+    if(v<7)return;
+    var bits=versionInfo(v);
+    for(var i=0;i<18;i++){
+      var b=(bits>>i)&1, r=Math.floor(i/3), c=i%3;
+      m[r][n-11+c]=b; m[n-11+c][r]=b;
+    }
+  }
+
+  function penalty(m,n){
+    var p=0,dark=0,r,c,i;
+    function runs(get){
+      var t=0;
+      for(var a=0;a<n;a++){var run=1,prev=get(a,0);
+        for(var b=1;b<n;b++){var v2=get(a,b);
+          if(v2===prev)run++;else{if(run>=5)t+=3+(run-5);run=1;prev=v2;}}
+        if(run>=5)t+=3+(run-5);}
+      return t;}
+    p+=runs(function(a,b){return m[a][b];});
+    p+=runs(function(a,b){return m[b][a];});
+    for(r=0;r<n-1;r++)for(c=0;c<n-1;c++){
+      var s=m[r][c]+m[r][c+1]+m[r+1][c]+m[r+1][c+1];
+      if(s===0||s===4)p+=3;}
+    var pat1=[1,0,1,1,1,0,1,0,0,0,0],pat2=[0,0,0,0,1,0,1,1,1,0,1];
+    function scan(get){
+      var t=0;
+      for(var a=0;a<n;a++)for(var b=0;b+10<n;b++){
+        var ok1=true,ok2=true;
+        for(var k=0;k<11;k++){var v3=get(a,b+k);if(v3!==pat1[k])ok1=false;if(v3!==pat2[k])ok2=false;}
+        if(ok1)t+=40;if(ok2)t+=40;}
+      return t;}
+    p+=scan(function(a,b){return m[a][b];});
+    p+=scan(function(a,b){return m[b][a];});
+    for(r=0;r<n;r++)for(c=0;c<n;c++)if(m[r][c])dark++;
+    var pct=dark*100/(n*n);
+    p+=Math.floor(Math.abs(pct-50)/5)*10;
+    return p;
+  }
+
+  // forceMask solo lo usa el arnes de verificacion; en produccion va vacio y
+  // la mascara se elige por penalizacion, como manda la norma.
+  function matrix(text,forceMask){
+    var v=0;
+    for(var i=1;i<=10;i++)if(text.length<=byteCap(i)){v=i;break;}
+    if(!v)throw new Error('texto demasiado largo para v10-M');
+    var fm=functionMap(v);
+    var base=place(fm,interleave(bitsToCodewords(text,v),v));
+    var best=null;
+    for(var mk=0;mk<8;mk++){
+      var m=base.map(function(r){return r.slice();});
+      for(var r=0;r<fm.n;r++)for(var c=0;c<fm.n;c++)
+        if(!fm.f[r][c]&&maskFn(mk,r,c))m[r][c]^=1;
+      addFormat(m,fm.n,mk);addVersion(m,fm.n,v);
+      var sc=penalty(m,fm.n);
+      if(forceMask!=null){if(mk===forceMask)best={sc:sc,m:m,mk:mk,v:v};continue;}
+      if(!best||sc<best.sc)best={sc:sc,m:m,mk:mk,v:v};
+    }
+    return best;
+  }
+  return {matrix:matrix,byteCap:byteCap};
+})();
 // ── ENTREGA DE LA PROPUESTA ────────────────────────────────────────────────
 // Vive FUERA de state a proposito: saveQuotation() termina en resetForm(), que
 // borra state.publicToken, asi que un enlace leido del estado desapareceria en
@@ -2255,6 +2489,32 @@ function copyDeliveryLink(){
 // El texto del mensaje sale de Business_Rules proposal/wa_message_es|en, con
 // \n literal de dos caracteres para que el pegado a la hoja no se parta en
 // filas. Aqui se convierte en salto real.
+// El QR se dibuja aqui mismo, sin salir a la red. Un servicio externo de QR
+// recibiria el token, y el token es lo unico que protege esa cotizacion.
+// Zona de silencio de 6 modulos: con 4 hay lectores que fallan.
+function drawQr(canvas,text,px){
+  const r=QR.matrix(text), n=r.m.length, q=6, total=n+2*q;
+  const scale=Math.max(2,Math.floor(px/total));
+  canvas.width=total*scale;canvas.height=total*scale;
+  const ctx=canvas.getContext('2d');
+  ctx.fillStyle='#FFFFFF';ctx.fillRect(0,0,canvas.width,canvas.height);
+  ctx.fillStyle='#000000';
+  for(let y=0;y<n;y++)for(let x=0;x<n;x++)
+    if(r.m[y][x])ctx.fillRect((x+q)*scale,(y+q)*scale,scale,scale);
+  return r;
+}
+function openQr(){
+  const link=proposalLink(lastDelivery.token);
+  if(!link){showToast('No hay propuesta guardada','warn');return;}
+  const cv=document.getElementById('qrCanvas');if(!cv)return;
+  const px=Math.min(560,Math.max(320,Math.floor(Math.min(window.innerWidth,window.innerHeight)*0.62)));
+  try{drawQr(cv,link,px);}
+  catch(e){showToast('No se pudo armar el QR: '+e.message,'error');return;}
+  const cap=document.getElementById('qrCaption');
+  if(cap)cap.textContent=[lastDelivery.name,lastDelivery.cot].filter(function(x){return x;}).join('  \u00b7  ');
+  document.getElementById('qrOverlay').classList.add('show');
+}
+function closeQr(){document.getElementById('qrOverlay').classList.remove('show');}
 function waDelivery(lang){
   const link=proposalLink(lastDelivery.token);
   if(!link){showToast('No hay propuesta guardada','warn');return;}
