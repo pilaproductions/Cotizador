@@ -48,6 +48,8 @@ body{background:var(--champagne);color:#1a1a1a;font-family:'Montserrat',sans-ser
 .mo-t{font-family:'Cormorant Garamond',serif;font-size:21px;font-weight:600;line-height:1.25}
 .mo-d{font-size:13.5px;color:#555;margin-top:7px}
 .mo-s{margin-top:11px;display:flex;flex-wrap:wrap;gap:6px}
+.mo-open{font-size:13px;color:#7a7368;margin-top:7px;font-style:italic;line-height:1.5;
+ padding-left:10px;border-left:2px solid var(--gold)}
 .chip{font-size:8.5px;letter-spacing:1.2px;text-transform:uppercase;padding:4px 9px;
  font-weight:600;color:#fff}
 .c-venue{background:var(--venue)}.c-catering{background:var(--cat)}.c-decor{background:var(--decor)}
@@ -119,9 +121,9 @@ body{background:var(--champagne);color:#1a1a1a;font-family:'Montserrat',sans-ser
 <div class="wrap" id="app">
   <div class="msg"><b>Un momento</b>Cargando su propuesta...</div>
 </div>
-<!-- build: p6 -->
+<!-- build: p7 -->
 <script>
-window.PROPOSAL_BUILD='p6';
+window.PROPOSAL_BUILD='p7';
 const API='https://script.google.com/macros/s/AKfycbzsRUuk_x8my16q0t-ODBQ-UWGH3dAgN7EE3xdhANuSZYa0tiWEtXyjkIllCb1XS3404A/exec';
 // ╔══════════════════════════════════════════════════════════════════════════╗
 // ║  TEMPORAL — esto se muda a la hoja `Sequence` del Sheet.                 ║
@@ -136,6 +138,13 @@ const API='https://script.google.com/macros/s/AKfycbzsRUuk_x8my16q0t-ODBQ-UWGH3d
 // ║    photo.prints      tiene Photo Prints                                  ║
 // ║    ent.any           tiene plan de Entertainment                         ║
 // ║    ent.feat:<X>      Package_Features dice Included=Y para <X> en su tier║
+// ║                                                                          ║
+// ║  Happens — si el momento ocurre AUNQUE no lo compre (columna Y/N):       ║
+// ║    happens:1   pasa igual; nosotros solo lo cubrimos. NUNCA desaparece   ║
+// ║    sin campo   no existe si no se compra; va solo al bloque de oferta    ║
+// ║  Una categoria se puede rechazar completa; un momento no. Ella se va a   ║
+// ║  arreglar y va a bailar con su mama con o sin nosotros. Por defecto 0,   ║
+// ║  para no afirmar que un momento pasa sin que alguien lo marque.          ║
 // ╚══════════════════════════════════════════════════════════════════════════╝
 const SEQUENCE = [
 {block:1,id:'1.1',req:'photo.shoot',chips:['photo'],
@@ -147,19 +156,19 @@ const SEQUENCE = [
  ud_es:'Dos horas solo para ella, semanas antes, para que las fotos no dependan de un día que ya está lleno.',
  ud_en:'Two hours just for her, weeks ahead, so the photos do not depend on an already full day.'},
 
-{block:1,id:'1.2',req:'photo.coverage',chips:['photo'],
+{block:1,id:'1.2',happens:1,req:'photo.coverage',chips:['photo'],
  t_es:'Se prepara',t_en:'Getting ready',
  d_es:'La cobertura empieza antes de que empiece la fiesta.',
  d_en:'Coverage starts before the party does.',
  shot:'El maquillaje, el vestido colgado, las manos de su mamá'},
 
-{block:1,id:'1.3',req:'photo.coverage',chips:['photo'],
+{block:1,id:'1.3',happens:1,req:'photo.coverage',chips:['photo'],
  t_es:'La iglesia',t_en:'The church',
  d_es:'Segunda locación el mismo día, cuando su cobertura la incluye.',
  d_en:'A second location the same day, when her coverage includes it.',
  shot:'El altar, ella entrando, la familia'},
 
-{block:1,id:'1.4',req:'photo.coverage',chips:['photo'],
+{block:1,id:'1.4',happens:1,req:'photo.coverage',chips:['photo'],
  t_es:'Con los padrinos',t_en:'With the padrinos',
  d_es:'Antes de entrar al salón, con toda la familia reunida.',
  d_en:'Before walking in, with the whole family together.',
@@ -177,7 +186,7 @@ const SEQUENCE = [
  d_en:'The moment the doors open and they see where it all happens.',
  shot:'El salón lleno y montado, visto desde la puerta'},
 
-{block:3,id:'3.1',req:'ent.feat:MC',chips:['ent'],
+{block:3,id:'3.1',happens:1,req:'ent.feat:MC',chips:['ent'],
  t_es:'La apertura',t_en:'The opening',
  d_es:'Alguien conduce: da la bienvenida, presenta a los papás, marca el ritmo de la noche.',
  d_en:'Someone runs the room: welcomes everyone, brings the parents in, sets the pace.',
@@ -195,31 +204,31 @@ const SEQUENCE = [
  ud_es:'Pantalla abajo, silencio total, y su historia proyectada antes de la entrada. Es el momento que más se recuerda.',
  ud_en:'Screen down, total silence, her story projected before she walks in. The moment people remember most.'},
 
-{block:3,id:'3.3',req:'ent.any',chips:['ent','photo'],
+{block:3,id:'3.3',happens:1,req:'ent.any',chips:['ent','photo'],
  t_es:'La entrada',t_en:'The entrance',
  d_es:'Luces, sonido y todo el salón de pie.',
  d_en:'Lights, sound, and the whole room on its feet.',
  shot:'Ella entrando, todos de pie aplaudiendo'},
 
-{block:3,id:'3.4',req:'photo.coverage',chips:['photo'],
+{block:3,id:'3.4',happens:1,req:'photo.coverage',chips:['photo'],
  t_es:'El cambio de zapatillas',t_en:'The shoe change',
  d_es:'Cubierto de cerca, sin que nadie tenga que pedirlo.',
  d_en:'Covered up close, without anyone having to ask.',
  shot:'El tío arrodillado, la cara de ella'},
 
-{block:3,id:'3.5',req:'photo.coverage',chips:['photo'],
+{block:3,id:'3.5',happens:1,req:'photo.coverage',chips:['photo'],
  t_es:'Anillo, collar, flores y el último muñeco',t_en:'Ring, necklace, flowers and the last doll',
  d_es:'Cada símbolo con su foto.',
  d_en:'Each symbol with its own photo.',
  shot:'Anillo, collar, flores y el muñeco — cuatro fotos'},
 
-{block:3,id:'3.6',req:'ent.any',chips:['ent','photo'],
+{block:3,id:'3.6',happens:1,req:'ent.any',chips:['ent','photo'],
  t_es:'El vals con su mamá',t_en:'The waltz with her mother',
  d_es:'Luces bajas y la pista solo para las dos.',
  d_en:'Lights down and the floor just for the two of them.',
  shot:'Las dos bailando, la cara de la mamá'},
 
-{block:3,id:'3.7',req:'ent.any',chips:['ent'],
+{block:3,id:'3.7',happens:1,req:'ent.any',chips:['ent'],
  t_es:'El vals con la familia',t_en:'The waltz with the family',
  d_es:'Uno por uno, con la flor, hasta que la pista está llena.',
  d_en:'One by one, with the flower, until the floor is full.',
@@ -433,21 +442,37 @@ function prefBlock(){
 }
 
 function moments(){
+  // Tres destinos, no dos. Un momento que PASA IGUAL nunca se calla: aparece
+  // sin decir que lo cubrimos. Antes se condicionaba a si nosotros lo
+  // cubriamos, y un cliente de salon y comida recibia una propuesta de cuatro
+  // momentos que no se parecia a unos quince.
+  // Si ademas tiene texto de oferta, entra TAMBIEN al bloque de oferta: la
+  // pagina muestra el hueco y la oferta lo nombra.
   const shown=[],up=[];
-  SEQUENCE.forEach(m=>{ (meets(m.req)?shown:up).push(m); });
+  SEQUENCE.forEach(m=>{
+    if(meets(m.req)){shown.push({m:m,cov:true});return;}
+    if(m.happens){shown.push({m:m,cov:false});if(m.u_es)up.push(m);return;}
+    up.push(m);
+  });
   let html='';
   BLOCKS.forEach(b=>{
-    const list=shown.filter(m=>m.block===b.n);
+    const list=shown.filter(x=>x.m.block===b.n);
     if(!list.length)return;
     html+='<div class="blk"><div class="blk-h"><div class="blk-n">'+b.n+'</div>'+
           '<div class="blk-t">'+esc(LANG==='es'?b.es:b.en)+'</div></div>';
-    list.forEach(m=>{
+    list.forEach(x=>{
+      const m=x.m;
+      // Sin cubrir no van los chips de categoria: un chip 'Photo & Video' al
+      // lado afirmaria que lo cubrimos.
+      const cuerpo = x.cov
+        ? '<div class="mo-d">'+esc(LANG==='es'?m.d_es:m.d_en)+'</div><div class="mo-s">'+
+          m.chips.map(c=>'<span class="chip c-'+c+'">'+esc(t().cat[c])+'</span>').join('')+'</div>'
+        : (TX('proposal','moment_uncovered')
+            ? '<div class="mo-open">'+esc(TX('proposal','moment_uncovered'))+'</div>' : '');
       html+='<div class="mo"><div class="ph"><div class="ph-tag">'+m.id+'</div>'+
             '<div class="ph-i">Foto</div><div class="ph-s">'+esc(m.shot)+'</div></div>'+
             '<div class="mo-b"><div class="mo-t">'+esc(LANG==='es'?m.t_es:m.t_en)+'</div>'+
-            '<div class="mo-d">'+esc(LANG==='es'?m.d_es:m.d_en)+'</div><div class="mo-s">'+
-            m.chips.map(c=>'<span class="chip c-'+c+'">'+esc(t().cat[c])+'</span>').join('')+
-            '</div></div></div>';
+            cuerpo+'</div></div>';
     });
     html+='</div>';
   });
