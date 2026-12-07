@@ -1,170 +1,791 @@
-// ============================================================================
-//  Pilab / Cardona Hall — ENDPOINT PUBLICO DE SOLO LECTURA
-//  Proyecto SEPARADO del Apps Script del cotizador. Despliegue: "Anyone".
-//
-//  Existe para que la pagina de propuesta pueda leer UNA cotizacion sin que
-//  exista ninguna forma de leer las demas. Por eso es un proyecto aparte y no
-//  una rama del doGet existente: un despliegue no puede ser publico y privado
-//  a la vez, asi que la separacion es fisica, no logica.
-//
-//  Este archivo SOLO sabe hacer dos cosas:
-//    1. ?sheet=<catalogo>  -> devuelve un catalogo de producto
-//    2. ?token=<t>         -> devuelve UNA fila de Quotations, con campos filtrados
-//
-//  Cualquier otra cosa devuelve []. No hay doPost: no escribe nada, nunca.
-// ============================================================================
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Su propuesta &middot; Cardona Hall</title>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400;500;600;700&family=Montserrat:wght@200;300;400;500;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+:root{--ink:#0A0A0A;--gold:#C9A84C;--gold-d:#A67C1E;--champagne:#F8F5EE;
+ --decor:#C79A2E;--ent:#C0368A;--photo:#0098C8;--cat:#1B7A52;--venue:#0A0A0A;
+ --green:#1B6B3A;--muted:#8a8378;--line:#E8E0D0;}
+html{-webkit-text-size-adjust:100%}
+body{background:var(--champagne);color:#1a1a1a;font-family:'Montserrat',sans-serif;
+ line-height:1.55;-webkit-font-smoothing:antialiased}
+.wrap{max-width:560px;margin:0 auto;background:#fff;box-shadow:0 0 60px rgba(0,0,0,.06);min-height:100vh}
+.hero{background:var(--ink);color:#fff;padding:46px 26px 34px;text-align:center;position:relative}
+.lang{position:absolute;top:14px;right:14px;display:flex;gap:1px}
+.lang button{background:rgba(255,255,255,.08);color:#9b9484;border:0;padding:5px 10px;
+ font-size:10px;letter-spacing:1px;font-family:inherit;cursor:pointer;font-weight:600}
+.lang button.on{background:var(--gold);color:var(--ink)}
+.hero .mark{font-size:8px;letter-spacing:4px;color:var(--gold);text-transform:uppercase;margin-bottom:28px}
+.hero .pre{font-size:10px;letter-spacing:3px;color:#8d8678;text-transform:uppercase;margin-bottom:10px}
+.hero .who{font-family:'Cormorant Garamond',serif;font-size:27px;font-weight:500;color:#f3ede0}
+.hero .what{font-family:'Cormorant Garamond',serif;font-size:42px;font-weight:600;color:var(--gold);
+ line-height:1.08;margin:14px 0 18px}
+.hero .when{font-size:12.5px;color:#cfc8b8}
+.hero .orn{width:46px;height:1px;background:var(--gold);margin:22px auto 0;opacity:.6}
+.pref{padding:13px 26px;font-size:12px;text-align:center;border-bottom:1px solid var(--line)}
+.pref.n{background:#FAF7F0;color:#6d665b}
+.pref.s{background:#FBF2E2;color:#8a5a12;font-weight:500}
+.pref.hide{display:none}
+.intro{padding:34px 26px 8px;text-align:center}
+.intro h2{font-family:'Cormorant Garamond',serif;font-size:24px;font-weight:500;line-height:1.3}
+.intro p{font-size:13px;color:var(--muted);margin-top:12px}
+.blk{padding:30px 0 6px}
+.blk-h{padding:0 26px 18px;display:flex;align-items:center;gap:12px}
+.blk-n{font-family:'Cormorant Garamond',serif;font-size:34px;font-weight:600;color:var(--line);line-height:1}
+.blk-t{font-size:10px;letter-spacing:3.5px;color:var(--gold-d);text-transform:uppercase;font-weight:700}
+.mo{margin-bottom:28px}
+.phs{display:grid;gap:2px;grid-template-columns:1fr}
+.phs.n2{grid-template-columns:1fr 1fr}
+.phs.n3{grid-template-columns:1fr 1fr 1fr}
+.phs.n2 .ph,.phs.n3 .ph{aspect-ratio:1/1}
+.phs.n2 .ph-s,.phs.n3 .ph-s{font-size:10.5px;max-width:88%}
+.phs.n3 .ph-i{margin-bottom:5px}
+.ph{position:relative;background:#F2EEE4;aspect-ratio:3/2;display:flex;align-items:center;
+ justify-content:center;flex-direction:column;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.ph-i{font-size:9px;letter-spacing:2.5px;color:#b9b1a2;text-transform:uppercase;margin-bottom:8px}
+.ph-s{font-size:11.5px;color:#9a9486;max-width:78%;text-align:center;font-style:italic;line-height:1.5}
+.ph-tag{position:absolute;top:10px;left:10px;font-size:8px;letter-spacing:1.5px;text-transform:uppercase;
+ background:rgba(255,255,255,.9);padding:4px 8px;color:#8a8378;font-weight:600}
+.mo-b{padding:16px 26px 0}
+.mo-t{font-family:'Cormorant Garamond',serif;font-size:21px;font-weight:600;line-height:1.25}
+.mo-d{font-size:13.5px;color:#555;margin-top:7px}
+.mo-s{margin-top:11px;display:flex;flex-wrap:wrap;gap:6px}
+.mo-open{font-size:13px;color:#7a7368;margin-top:7px;font-style:italic;line-height:1.5;
+ padding-left:10px;border-left:2px solid var(--gold)}
+.chip{font-size:8.5px;letter-spacing:1.2px;text-transform:uppercase;padding:4px 9px;
+ font-weight:600;color:#fff}
+.c-venue{background:var(--venue)}.c-catering{background:var(--cat)}.c-decor{background:var(--decor)}
+.c-ent{background:var(--ent)}.c-photo{background:var(--photo)}
+.up{background:var(--ink);padding:40px 26px;margin-top:14px}
+.up-h{font-size:10px;letter-spacing:3.5px;color:var(--gold);text-transform:uppercase;
+ font-weight:700;text-align:center;margin-bottom:8px}
+.up-s{font-family:'Cormorant Garamond',serif;font-size:23px;color:#f3ede0;text-align:center;
+ margin-bottom:26px;font-weight:500}
+.up-i{border-top:1px solid #262626;padding:16px 0}
+.up-i:last-of-type{border-bottom:1px solid #262626}
+.up-n{font-family:'Cormorant Garamond',serif;font-size:19px;color:var(--gold);font-weight:600}
+.up-d{font-size:12.5px;color:#9b9484;margin-top:5px}
+.sum{padding:40px 26px 10px}
+.sum-h{font-size:10px;letter-spacing:3.5px;color:var(--gold-d);text-transform:uppercase;
+ font-weight:700;text-align:center;margin-bottom:6px}
+.sum-s{font-family:'Cormorant Garamond',serif;font-size:23px;text-align:center;
+ margin-bottom:24px;font-weight:500}
+.sr{border-top:1px solid var(--line)}
+.sr:last-child{border-bottom:1px solid var(--line)}
+.sr-head{padding:15px 0;cursor:pointer;display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.sr-l{flex:1}
+.sr-h{display:flex;align-items:center;gap:9px}
+.sr-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0}
+.sr-n{font-size:12px;letter-spacing:1.5px;text-transform:uppercase;font-weight:700}
+.sr-t{font-family:'Cormorant Garamond',serif;font-size:17px;color:var(--gold-d);margin-top:4px;font-weight:600}
+.sr-x{color:var(--gold-d);font-size:17px;line-height:1;margin-top:10px;transition:transform .2s;flex-shrink:0}
+.sr.open .sr-x{transform:rotate(45deg)}
+.sr-body{display:none;padding:0 0 15px}
+.sr.open .sr-body{display:block}
+.fl{display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-top:1px dotted #E8E0D0;font-size:12.5px}
+.fsub{font:600 10px/1.3 'Montserrat',sans-serif;letter-spacing:.09em;text-transform:uppercase;
+  color:var(--muted);margin:15px 0 6px;padding-bottom:4px;border-bottom:1px solid var(--line)}
+.fsub:first-child{margin-top:2px}
+.fhead{font-size:12.5px;color:#444;font-style:italic;padding:2px 0 9px;line-height:1.5}
+.fbadge{display:block;font-size:9px;letter-spacing:.8px;text-transform:uppercase;color:var(--gold-d);font-weight:700;margin-top:3px}
+.fmenu{padding:11px 0 2px;text-align:right}
+.fmenu a{font-size:11.5px;color:var(--gold-d);text-decoration:none;letter-spacing:.3px;font-weight:600}
+.fl-n{color:#444}.fl-v{color:var(--gold-d);text-align:right;font-weight:500;flex-shrink:0}
+.pr{background:var(--champagne);margin-top:34px;padding:36px 26px}
+.pl{display:flex;justify-content:space-between;align-items:baseline;padding:9px 0}
+.pl-l{font-size:11.5px;letter-spacing:1.2px;text-transform:uppercase;color:#7a7368}
+.pl-v{font-family:'Cormorant Garamond',serif;font-size:21px;color:#9a9486;font-weight:600;
+ text-decoration:line-through}
+.pl.main{border-top:1px solid var(--gold);margin-top:6px;padding-top:16px}
+.pl.main .pl-l{color:#1a1a1a;font-weight:700}
+.pl.main .pl-v{font-size:40px;color:var(--ink);text-decoration:none}
+.pl.save{background:#EFF6F0;margin:12px -12px 0;padding:12px}
+.pl.save .pl-l{color:var(--green);font-weight:700}
+.pl.save .pl-v{font-size:23px;color:var(--green);text-decoration:none}
+.pr-note{font-size:11.5px;color:var(--muted);margin-top:16px;line-height:1.6;text-align:center}
+.close{background:var(--ink);padding:40px 26px;text-align:center}
+.close-t{font-family:'Cormorant Garamond',serif;font-size:26px;color:#f3ede0;font-weight:500;line-height:1.3}
+.close-d{font-size:13px;color:#9b9484;margin:14px 0 24px;line-height:1.6}
+.btn{display:block;background:var(--gold);color:var(--ink);text-decoration:none;padding:17px;
+ font-size:12px;letter-spacing:2.5px;text-transform:uppercase;font-weight:700;border:none;
+ width:100%;font-family:inherit;cursor:pointer}
+.close-s{font-size:11px;color:#6d665b;margin-top:16px}
+.foot{padding:26px;text-align:center;border-top:1px solid var(--line)}
+.foot-b{font-family:'Cormorant Garamond',serif;font-size:15px;letter-spacing:4px;text-transform:uppercase}
+.foot-a{font-size:10px;color:var(--muted);margin-top:8px}
+.foot-r{font-size:9px;color:#b9b1a2;margin-top:14px;letter-spacing:1px}
+.msg{padding:80px 30px;text-align:center;color:var(--muted);font-size:14px;line-height:1.7}
+.msg b{display:block;font-family:'Cormorant Garamond',serif;font-size:22px;color:#1a1a1a;margin-bottom:12px;font-weight:600}
+.demo{background:#8a5a12;color:#fff;padding:7px;text-align:center;font-size:10px;letter-spacing:1px}
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+  <div class="msg"><b>Un momento</b>Cargando su propuesta...</div>
+</div>
+<!-- build: p10 -->
+<script>
+window.PROPOSAL_BUILD='p10';
+const API='https://script.google.com/macros/s/AKfycbzsRUuk_x8my16q0t-ODBQ-UWGH3dAgN7EE3xdhANuSZYa0tiWEtXyjkIllCb1XS3404A/exec';
+// ╔═══════════════════════════════════════════════════════════════════════╗
+// ║  La secuencia NO vive aqui. Vive en la hoja `Sequence` del Sheet: una   ║
+// ║  fila por momento y por tipo de evento, y entra por el endpoint publico ║
+// ║  igual que cualquier otro catalogo. Esta pagina solo la traduce y la    ║
+// ║  dibuja. Agregar un momento, cambiar un texto o reordenar un bloque es  ║
+// ║  pegar una fila en la hoja, no publicar un archivo.                     ║
+// ║                                                                         ║
+// ║  Columnas de la hoja:                                                   ║
+// ║   Event_Type  a que tipos aplica, lista separada por comas. Las          ║
+// ║               cotizaciones viejas guardaron sweet16, special_social y    ║
+// ║               special_corporate, que ya no son claves canonicas, asi que ║
+// ║               las listas llevan las dos escrituras. Sin tipo de evento   ║
+// ║               no se muestra nada: antes de menos que de mas.             ║
+// ║   Block       el capitulo del dia. El nombre que lee el cliente sale de  ║
+// ║               UI_Text, grupo `block`, clave `b<n>` — no del codigo.      ║
+// ║   Moment_ID   el numero que se imprime sobre la foto.                    ║
+// ║   Folder      la carpeta del Drive con el material. No se muestra.       ║
+// ║   Order       orden dentro del bloque.                                   ║
+// ║   Kind        base    siempre cubierto                                   ║
+// ║               abierto PASA IGUAL aunque no lo compre: se muestra sin      ║
+// ║                       afirmar que lo cubrimos. NUNCA desaparece.          ║
+// ║               oferta  no existe si no se compra; va al bloque de oferta   ║
+// ║   Requires    que tuvo que comprar la familia para que lo cubramos:       ║
+// ║                 always                     siempre                       ║
+// ║                 photo.coverage             tiene Photo Tier o Photo Plan ║
+// ║                 photo.video/shoot/prints   esa columna de la cotizacion  ║
+// ║                 ent.any                    tiene Entertainment Plan      ║
+// ║                 ent.feat:<X>               Package_Features Included=Y   ║
+// ║               Vacio = nunca cubierto. Hoy lo usan la mesa de dulces y    ║
+// ║               los souvenirs, que cuelgan de un add-on de decoracion sin  ║
+// ║               condicion propia todavia.                                  ║
+// ║   Chips       categorias que lo cubren, separadas por comas.             ║
+// ║   Offer_Rank  el orden en que compiten las ofertas de ESE tipo de evento, ║
+// ║               1 primero. La pagina muestra las primeras y corta el resto;  ║
+// ║               cuantas, lo dice Business_Rules proposal_page/offer_max. El  ║
+// ║               precio no sabe que en un babyshower la mesa de dulces cierra ║
+// ║               y el maestro de ceremonias no; esta columna si.               ║
+// ║   Photos      cuantos espacios de foto lleva el momento. Vacio = 1, tope ║
+// ║               3. Una ceremonia no cabe en una foto y partirla en dos     ║
+// ║               momentos alargaba la propuesta.                            ║
+// ║   Title/Desc/Shot/Offer   los textos, ES y EN.                           ║
+// ╚═══════════════════════════════════════════════════════════════════════╝
+let SEQUENCE=[], BLOCKS=[];
 
-const SHEET_ID = '1IWPomEaaG0zyPQWXdJafP8OKK6CaFQ6RIK8wfqxkjCU';
+// Modo mesa. El QR que se escanea en la reunion lleva este marcador en la URL;
+// el enlace que sale por WhatsApp no. Con el cliente sentado al frente salen de
+// la pagina dos cosas: la linea del deposito, que seria un segundo numero
+// cayendo encima del primero cuando la reserva todavia no se ha pedido, y la
+// banda de preferencia de fecha, que convierte en reloj algo que James acaba de
+// decir de viva voz. En el telefono, horas despues, las dos vuelven.
+// Es un parametro de enlace, no un dato de negocio: vive aqui igual que `t`.
+const TABLE_FLAG='v', TABLE_VALUE='m';
+let ATTABLE=false;
 
-// Catalogos de producto. Son los mismos datos que el cliente ve impresos en su
-// cotizacion: precios de lista y features.
-// 'Quotations' NO esta aqui y no debe estarlo nunca.
-//
-// 'Sequence' es la secuencia de momentos de la propuesta: titulos, textos y
-// notas de toma, el mismo contenido que el cliente ya lee en su pagina. No
-// lleva filtro de filas porque no hay nada ahi que no sea para el.
-const PUBLIC_CATALOGS = [
-  'Service_Catalog','Business_Rules','Addon_Catalog','Catering_Tiers',
-  'Package_Includes','Packages','Package_Levels','Package_Features',
-  'Catering_Quantities','Catering_Ranges','Catering_Config','Color_Catalog',
-  'Package_Labels','UI_Text','Sequence'
-];
-
-// Hojas de las que NO sale la fila completa.
-//
-// 'Business_Rules' tiene 241 filas y ahi dentro esta el motor de descuentos:
-// day_discount.max, full_package_bonus, decor_full_discount, photo_bundle_discount,
-// los porcentajes de cancelacion y las penalidades. Nada de eso puede salir: un
-// cliente que conoce el techo de descuento negocia sobre el techo.
-//
-// De esa hoja solo sale 'deposit' (dos filas), que es lo que la pagina necesita
-// para decir cuanto cuesta apartar la fecha.
-//
-// Agregar un grupo aqui es una decision, no un tramite: lo que se agregue lo
-// puede leer cualquiera que abra la consola del navegador.
-const PUBLIC_ROW_FILTER = {
-  'Business_Rules': { column: 'Rule_Group', allow: ['deposit'] }
-};
-
-// Los UNICOS campos de Quotations que salen por aqui. Lista blanca, no negra:
-// una columna nueva en el Sheet no se filtra sola, hay que agregarla a mano.
-// Esa friccion es intencional.
-//
-// Fuera a proposito: Phone, Internal Note, Price Override, Manual Disc Pct,
-// Manual Disc Reason, Cost, RES#, COT# y todo lo operativo. 'Special Conditions'
-// SI entra: desde que se partio en dos, es la nota redactada para el cliente.
-const QUOTE_FIELDS = [
-  'Client Name','Event Type','Event Sub-Type','Event Date','Day of Week',
-  'Guests','Children','Tables','Event Start Time','Event End Time',
-  'Event Location','External Venue Address',
-  'Full Package','Venue Tier','Catering Line','Catering Plan',
-  'Decor Plan','Decor Honor Tier','Decor Honor Type','Decor Dining Tier',
-  'Decor CP Tier','Decor CP Type','Decor Extras Tier',
-  'Entertainment Plan','Sound Plan',
-  'Photo Plan','Photo Tier','Photo Shoot','Photo Prints','Photo Video',
-  'Price Venue','Price Catering','Price Decor','Price Entertainment','Price Photo',
-  'Final Total','Discount Detail','Addons Detail',
-  'Special Conditions','Created Date','Status'
-];
-
-// Un token mas corto que esto no se consulta: es ruido o un intento de adivinar.
-// Con 128 bits de aleatoriedad, adivinar uno no es viable.
-const MIN_TOKEN_LEN = 20;
-
-function json_(obj) {
-  return ContentService.createTextOutput(JSON.stringify(obj))
-    .setMimeType(ContentService.MimeType.JSON);
+// Una fila de la hoja -> un momento de la pagina. Lo que la hoja no trae queda
+// vacio: ningun texto de negocio tiene respaldo escrito en este archivo.
+function seqRow(r){
+  const S=function(k){const v=r[k];return (v===null||v===undefined)?'':String(v).trim();};
+  return {
+    block:num(r['Block']), order:num(r['Order']),
+    id:S('Moment_ID'), et:S('Event_Type').toLowerCase(),
+    kind:S('Kind').toLowerCase(), req:S('Requires'),
+    chips:S('Chips').split(',').map(function(x){return x.trim();})
+          .filter(function(x){return x!=='';}),
+    photos:Math.max(1,Math.min(3,num(r['Photos'])||1)),
+    rank:num(r['Offer_Rank'])||999,
+    t_es:S('Title_ES'), t_en:S('Title_EN'),
+    d_es:S('Desc_ES'),  d_en:S('Desc_EN'), shot:S('Shot'),
+    u_es:S('Offer_ES'), u_en:S('Offer_EN'),
+    ud_es:S('Offer_Desc_ES'), ud_en:S('Offer_Desc_EN')
+  };
 }
 
-// Las fechas salen como 'yyyy-MM-dd' y las horas como 'HH:mm', ya en la zona
-// del Sheet. Serializar un Date crudo a JSON lo pasa a UTC y corre las fechas
-// un dia hacia atras en America/New_York — el mismo bug que ya aparecio en el
-// documento de cotizacion.
-function normalize_(header, value, tz) {
-  var isDate = value && typeof value === 'object' &&
-               typeof value.getTime === 'function' &&
-               typeof value.getHours === 'function';
-  if (!isDate) return value;
-  if (header === 'Event Start Time' || header === 'Event End Time') {
-    return Utilities.formatDate(value, tz, 'HH:mm');
+// Los bloques no se declaran: son los que la hoja trae, en orden. El nombre
+// sale de UI_Text. Si falta, el bloque se dibuja con su numero y sin titulo,
+// en vez de con una palabra inventada en el codigo.
+function seqBlocks(){
+  const seen=[];
+  SEQUENCE.forEach(function(m){if(m.block&&seen.indexOf(m.block)===-1)seen.push(m.block);});
+  seen.sort(function(a,b){return a-b;});
+  return seen.map(function(n){return {n:n,name:TX('block','b'+n)};});
+}
+
+// ── estado ──────────────────────────────────────────────────────────────────
+let LANG = (navigator.language||'es').toLowerCase().indexOf('es')===0 ? 'es' : 'en';
+let Q=null, FEAT=[], LABELS=[], DEMO=false;
+let TXT=[], CTIERS=[], CQTY=[], CRANGES=[], RULES=[];
+
+// UI_Text: el texto que no tiene fila propia en ninguna hoja. Si una clave no
+// existe, se devuelve '' y quien llama decide el respaldo — nunca se rompe.
+function TX(group,key){
+  const r=TXT.find(function(x){
+    return String(x.Group||'')===group && String(x.Key||'')===String(key);
+  });
+  if(!r)return '';
+  return (LANG==='es'&&r.ES)?String(r.ES):String(r.EN||'');
+}
+
+// Los textos de la pagina salen de UI_Text, grupos 'proposal' y 'category'.
+// TKEYS/TCATS traducen la clave de la hoja a la clave corta que usa el render.
+// Agregar un texto = una fila en la hoja y una linea aqui.
+//
+// FB son los UNICOS textos que quedan escritos en el codigo: el mensaje de
+// error. Tienen que existir precisamente cuando UI_Text es lo que no llego.
+// Si la hoja si cargo, se usan los de la hoja y estos no se ven nunca.
+const FB={tel:'(862) 232-0117',
+          es:{nf:'No encontramos esta propuesta',
+              nfd:'Escribanos y se la reenviamos.'},
+          en:{nf:'We could not find this proposal',
+              nfd:'Write to us and we will resend it.'}};
+const TKEYS={loading:'load',loading_wait:'wait',notfound_title:'nf',notfound_body:'nfd',
+  intro_title:'intro',intro_sub:'introd',addons_head:'uph',addons_sub:'ups',
+  summary_head:'sumh',label_separate:'sep',label_full:'full',label_save:'save',
+  note_single:'note',note_balance:'closed',cta_book:'book',cta_or:'or',
+  unit_guests:'guests',unit_tables:'tables',
+  pref_a:'prefA',pref_b:'prefB',pref_c:'prefC'};
+const TCATS={venue:'venue',catering:'catering',decor:'decor',
+             entertainment:'ent',photo:'photo'};
+
+// Una regla de Business_Rules. Activa por defecto: solo 'N' la apaga.
+function rule(g,k){
+  const r=RULES.find(function(x){
+    return String(x.Rule_Group||'')===g && String(x.Rule_Key||'')===String(k)
+           && String(x.Active==null?'Y':x.Active).trim().toUpperCase()!=='N';
+  });
+  return r?r.Rule_Value:null;
+}
+
+// Cuantas ofertas se muestran. Siete dejan de leerse como oferta y empiezan a
+// leerse como lista de precios. Si la regla no esta, no se topa: es preferible
+// que se note en la pagina a que la propuesta calle en silencio lo que se podria
+// vender. Esa regla vive en el grupo `proposal_page`, aparte del grupo
+// `proposal`, porque ese ultimo guarda el guion del Toque 1 y no sale a la red.
+function offerMax(){
+  const n=num(rule('proposal_page','offer_max'));
+  return n>0?n:0;
+}
+
+// Lo que cuesta apartar la fecha: el piso, o el porcentaje del total si es mayor.
+// No es un deposito registrado — todavia no hay reserva — es la politica de
+// precio de la casa aplicada a ESTA cotizacion. Si falta el total o faltan las
+// dos reglas devuelve 0 y la linea no se imprime: antes nada que una cifra mala.
+function depositAsk(){
+  const tot=num(Q['Final Total']);
+  if(tot<=0)return 0;
+  const mn=num(rule('deposit','min')), pc=num(rule('deposit','pct'));
+  if(mn<=0&&pc<=0)return 0;
+  return Math.round(Math.max(mn,tot*pc/100));
+}
+
+function depLine(){
+  if(ATTABLE)return '';
+  const v=depositAsk(), txt=TX('proposal','close_deposit');
+  if(!v||!txt)return '';
+  // Se come el espacio que traiga la celda antes de {n} y pone uno duro, para
+  // que la cifra no quede sola en la linea siguiente.
+  return esc(txt).replace(/\s*\{n\}/,'&nbsp;'+money(v));
+}
+// Se arma una vez y se guarda. setLang() lo limpia para que el boton ES/EN
+// no deje los textos del idioma anterior.
+let TL=null;
+function buildText(){
+  const o={cat:{}};
+  Object.keys(TKEYS).forEach(function(k){ o[TKEYS[k]]=TX('proposal',k); });
+  Object.keys(TCATS).forEach(function(k){ o.cat[TCATS[k]]=TX('category',k); });
+  return o;
+}
+const t=function(){ return TL||(TL=buildText()); };
+
+// ── utilidades ──────────────────────────────────────────────────────────────
+const esc=s=>String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const money=n=>'$'+Math.round(Number(n)||0).toLocaleString('en-US');
+const num=v=>{const n=parseFloat(v);return isNaN(n)?0:n;};
+const has=v=>{const s=String(v==null?'':v).trim().toLowerCase();return s!==''&&s!=='na'&&s!=='n/a'&&s!=='none';};
+const cap=s=>String(s||'').charAt(0).toUpperCase()+String(s||'').slice(1);
+
+function parseDate(s){
+  const m=String(s||'').match(/^(\d{4})-(\d{2})-(\d{2})/);
+  return m?new Date(+m[1],+m[2]-1,+m[3]):null;
+}
+function fmtDate(s){
+  const d=parseDate(s); if(!d)return String(s||'');
+  return d.toLocaleDateString(LANG==='es'?'es-ES':'en-US',
+    {weekday:'long',day:'numeric',month:'long',year:'numeric'});
+}
+function fmtShort(s){
+  const d=parseDate(s); if(!d)return String(s||'');
+  return d.toLocaleDateString(LANG==='es'?'es-ES':'en-US',{day:'numeric',month:'long'});
+}
+
+// ── estado del registro ─────────────────────────────────────────────────────
+// El backend ya manda Status en la lista blanca; la pagina nunca lo leia, asi
+// que una reserva se mostraba igual que una cotizacion abierta: con el reloj de
+// los 15 dias, con el deposito que ya pago y con un boton pidiendole reservar.
+// Una reserva a la que le estan moviendo la fecha sigue siendo una reserva.
+const RESERVED_STATES=['reserved','date_change'];
+const DEAD_STATES=['cancelled'];
+function recStatus(){return String((Q&&Q['Status'])||'').trim().toLowerCase();}
+function isReserved(){return RESERVED_STATES.indexOf(recStatus())>-1;}
+function isDead(){return DEAD_STATES.indexOf(recStatus())>-1;}
+
+// ── que compro la familia ───────────────────────────────────────────────────
+function entTier(){ return String(Q['Entertainment Plan']||'').toLowerCase(); }
+
+// Package_Features dice si el tier contratado incluye una feature concreta.
+function entFeat(name){
+  const tier=entTier(); if(!tier)return false;
+  return FEAT.some(f=>
+    String(f.Division||'').toLowerCase()==='entertainment' &&
+    String(f.Tier||'').toLowerCase()===tier &&
+    String(f.Feature||'').trim().toLowerCase()===name.toLowerCase() &&
+    String(f.Included||'').trim().toUpperCase()==='Y');
+}
+
+// A que tipos de evento aplica el momento. Sin tipo en el registro solo pasan
+// los 'all': una propuesta corta es mejor que una que habla de la fiesta de
+// otra persona.
+function etKey(){return String((Q&&Q['Event Type'])||'').trim().toLowerCase();}
+function etOk(m){
+  const list=String(m.et||'all').trim().toLowerCase();
+  if(list==='all')return true;
+  const et=etKey();
+  if(!et)return false;
+  return list.split(',').map(function(x){return x.trim();}).indexOf(et)>-1;
+}
+function meets(req){
+  if(req==='always')return true;
+  if(req==='ent.any')return has(Q['Entertainment Plan']);
+  if(req.indexOf('ent.feat:')===0)return entFeat(req.slice(9));
+  if(req==='photo.coverage')return has(Q['Photo Tier'])||has(Q['Photo Plan']);
+  if(req==='photo.video')return has(Q['Photo Video']);
+  if(req==='photo.shoot')return has(Q['Photo Shoot']);
+  if(req==='photo.prints')return has(Q['Photo Prints']);
+  return false;
+}
+
+// ── render ──────────────────────────────────────────────────────────────────
+function prefBlock(){
+  // La fecha ya es suya: el reloj de los 15 dias no tiene nada que decirle.
+  if(isReserved())return '';
+  if(ATTABLE)return '';
+  const ev=Q['Event Date'], cr=Q['Created Date'];
+  const evd=parseDate(ev), crd=parseDate(cr);
+  if(!evd||!crd)return '';
+  const days=Math.floor((Date.now()-crd.getTime())/864e5);
+  if(days>=16)return '';
+  const until=new Date(crd.getTime()+15*864e5);
+  const D=fmtShort(ev), U=fmtShort(until.toISOString().slice(0,10));
+  let cls='n', txt;
+  if(days<=2){txt=t().prefA.replace('{d}',D);}
+  else if(days<=13){txt=t().prefB.replace(/\{d\}/g,D).replace('{u}',U);}
+  else {cls='s';txt=t().prefC.replace('{d}',D);}
+  return '<div class="pref '+cls+'">'+txt+'</div>';
+}
+
+function moments(){
+  // Tres destinos, no dos. Un momento que PASA IGUAL nunca se calla: aparece
+  // sin decir que lo cubrimos. Antes se condicionaba a si nosotros lo
+  // cubriamos, y un cliente de salon y comida recibia una propuesta de cuatro
+  // momentos que no se parecia a unos quince.
+  // Si ademas tiene texto de oferta, entra TAMBIEN al bloque de oferta: la
+  // pagina muestra el hueco y la oferta lo nombra.
+  const shown=[],up=[];
+  SEQUENCE.forEach(m=>{
+    // Un momento que no aplica a este tipo de evento no existe para ella: no
+    // se muestra y tampoco se ofrece.
+    if(!etOk(m))return;
+    if(meets(m.req)){shown.push({m:m,cov:true});return;}
+    if(m.kind==='abierto'){shown.push({m:m,cov:false});if(m.u_es)up.push(m);return;}
+    up.push(m);
+  });
+  let html='';
+  BLOCKS.forEach(b=>{
+    const list=shown.filter(x=>x.m.block===b.n);
+    if(!list.length)return;
+    html+='<div class="blk"><div class="blk-h"><div class="blk-n">'+b.n+'</div>'+
+          '<div class="blk-t">'+esc(b.name)+'</div></div>';
+    list.forEach(x=>{
+      const m=x.m;
+      // Sin cubrir no van los chips de categoria: un chip 'Photo & Video' al
+      // lado afirmaria que lo cubrimos.
+      const cuerpo = x.cov
+        ? '<div class="mo-d">'+esc(LANG==='es'?m.d_es:m.d_en)+'</div><div class="mo-s">'+
+          m.chips.map(c=>'<span class="chip c-'+c+'">'+esc(t().cat[c])+'</span>').join('')+'</div>'
+        : (TX('proposal','moment_uncovered')
+            ? '<div class="mo-open">'+esc(TX('proposal','moment_uncovered'))+'</div>' : '');
+      let ph='';
+      for(let i=0;i<m.photos;i++){
+        ph+='<div class="ph">'+(i===0?'<div class="ph-tag">'+esc(m.id)+'</div>':'')+
+            '<div class="ph-i">'+(LANG==='es'?'Foto':'Photo')+'</div>'+
+            (i===0?'<div class="ph-s">'+esc(m.shot)+'</div>':'')+'</div>';
+      }
+      html+='<div class="mo"><div class="phs n'+m.photos+'">'+ph+'</div>'+
+            '<div class="mo-b"><div class="mo-t">'+esc(LANG==='es'?m.t_es:m.t_en)+'</div>'+
+            cuerpo+'</div></div>';
+    });
+    html+='</div>';
+  });
+  // Upsell: solo los que tienen texto propio de upsell. Un momento sin texto
+  // simplemente no se menciona — no se le dice al cliente lo que no compro.
+  // Orden y tope. El orden lo manda la hoja, no el precio ni el orden del dia.
+  // Un empate se resuelve por bloque, que deja el resultado estable.
+  let uo=up.filter(m=>m.u_es).sort(function(a,b){
+    return (a.rank-b.rank)||(a.block-b.block)||(a.order-b.order);
+  });
+  const cap=offerMax();
+  if(cap>0&&uo.length>cap)uo=uo.slice(0,cap);
+  let uh='';
+  if(uo.length){
+    uh='<div class="up"><div class="up-h">'+esc(t().uph)+'</div>'+
+       '<div class="up-s">'+esc(t().ups)+'</div>';
+    uo.forEach(m=>{
+      uh+='<div class="up-i"><div class="up-n">'+esc(LANG==='es'?m.u_es:m.u_en)+'</div>'+
+          '<div class="up-d">'+esc(LANG==='es'?m.ud_es:m.ud_en)+'</div></div>';
+    });
+    uh+='</div>';
   }
-  return Utilities.formatDate(value, tz, 'yyyy-MM-dd');
+  return html+uh;
 }
 
-function doGet(e) {
-  try {
-    var p = (e && e.parameter) ? e.parameter : {};
-    var ss = SpreadsheetApp.openById(SHEET_ID);
-    var tz = ss.getSpreadsheetTimeZone();
+// ── Catering ────────────────────────────────────────────────────────────────
+// Catering no tiene filas en Package_Features: su detalle se calcula del plan
+// contratado y del numero de invitados. Es el mismo calculo que ya hace el PDF.
+function cateringDetail(){
+  const line=String(Q['Catering Line']||'').toLowerCase();
+  const plan=String(Q['Catering Plan']||'').toLowerCase();
+  if(!has(line)||!has(plan))return null;
+  const tier=CTIERS.filter(function(t){
+    return String(t.Line||'').toLowerCase()===line && String(t.Tier||'').toLowerCase()===plan;
+  })[0];
+  if(!tier)return null;
 
-    // ── 1. Una cotizacion por token ─────────────────────────────────────────
-    if (p.token) {
-      var token = String(p.token);
-      if (token.length < MIN_TOKEN_LEN) return json_(null);
+  // El nombre con que esta fila aparece en Catering_Quantities: las Classic
+  // llevan la linea adelante, las demas van solas.
+  const qName=String(tier.Line)==='Classic'
+    ? String(tier.Line)+' '+String(tier.Tier) : String(tier.Tier);
 
-      var qs = ss.getSheetByName('Quotations');
-      if (!qs) return json_(null);
-      var values = qs.getDataRange().getValues();
-      if (values.length <= 1) return json_(null);
+  const head=(LANG==='es'&&tier.Includes_ES)?String(tier.Includes_ES):String(tier.Includes||'');
+  const g=num(Q['Guests']);
+  const rg=CRANGES.filter(function(x){return g>=num(x.Min)&&g<=num(x.Max);})[0];
+  if(!rg)return {head:head,rows:[],tier:String(tier.Tier||'')};
+  const R=String(rg.Range_ID);
 
-      var headers = values[0];
-      var tokIdx = headers.indexOf('Public_Token');
-      if (tokIdx === -1) return json_(null);
+  const rows=CQTY.filter(function(x){return String(x.Tier||'')===qName;});
+  const srow=rows.filter(function(x){return String(x.Type||'')==='stars';})[0];
+  const stars=srow?num(srow[R]):num(tier.Stars);
+  // Menu fijo: las cantidades son bandejas de cocina, no elecciones del cliente.
+  const fixed=String(tier.Model||'')==='fixed';
 
-      // Quotations es append-only: un token puede aparecer en varias filas si la
-      // cotizacion se reviso. Gana la ULTIMA, que es la vigente.
-      var found = -1;
-      for (var i = 1; i < values.length; i++) {
-        if (String(values[i][tokIdx]) === token) found = i;
+  const out=[];
+  rows.forEach(function(x){
+    const ty=String(x.Type||'');
+    if(ty==='stars')return;
+    const q=num(x[R]);
+    if(!q)return;
+    const cat=String(x.Category||'');
+    const name=TX('catering',cat)||cat;
+    let val, badge='';
+    if(fixed||ty==='included'||q===1){ val=TX('phrase','included')||'Included'; }
+    else { val=(TX('phrase','choose')||'choose {n}').replace('{n}',q); }
+    if(ty==='mains'&&stars>0&&!fixed){
+      const st=Math.min(stars,q);
+      if(st){
+        const k=st>1?'star_many':'star_one';
+        badge=(TX('phrase',k)||('{n} Star Dish'+(st>1?'es':''))).replace('{n}',st);
       }
-      // Misma respuesta para token inexistente y token mal formado: no se le
-      // confirma a nadie que un token existe.
-      if (found === -1) return json_(null);
+    }
+    out.push({name:name,val:val,badge:badge});
+  });
+  return {head:head,rows:out,tier:String(tier.Tier||'')};
+}
 
-      var row = values[found];
-      var out = {};
-      for (var j = 0; j < headers.length; j++) {
-        var h = headers[j];
-        if (QUOTE_FIELDS.indexOf(h) === -1) continue;
-        out[h] = normalize_(h, row[j], tz);
-      }
-      return json_(out);
+// Resumen por categoria, SIN precios.
+//
+// Cada categoria se despliega con TODO lo que el paquete incluye. Una lista
+// larga de cosas concretas es lo que le da peso a la cotizacion.
+//
+// Dos reglas que el codigo tiene que respetar:
+//  - Una categoria puede tener varias subdivisiones y CADA UNA lleva su propio
+//    tier. Photo Coverage puede ser prestige y Photo Shoot legacy en la misma
+//    cotizacion. Filtrar la categoria entera por un solo tier mostraba cosas
+//    que la familia no compro: una clienta sin video veia las lineas de video.
+//  - Una subdivision sin tier no aporta nada.
+const SUMMARY=[
+  {key:'venue', div:'Venue', head:'Venue Tier', subs:[['','Venue Tier']]},
+  {key:'catering', div:'Catering', catering:true},
+  {key:'decor', div:'Decor', head:'Decor Plan', subs:[
+     ['Main Table','Decor Honor Tier'],['Centerpieces','Decor CP Tier'],
+     ['Dining Table','Decor Dining Tier'],['Add-Ons','Decor Extras Tier']]},
+  {key:'ent', div:'Entertainment', head:'Entertainment Plan', subs:[['','Entertainment Plan']]},
+  {key:'photo', div:'Photo', head:'Photo Tier', subs:[
+     ['Coverage','Photo Tier'],['Video','Photo Video'],['Photo Shoot','Photo Shoot']]}
+];
+const SUMCOL={venue:'var(--venue)',catering:'var(--cat)',decor:'var(--decor)',
+              ent:'var(--ent)',photo:'var(--photo)'};
+
+function featLinesFor(div,sub,tier,seen){
+  return FEAT.filter(function(f){
+    return String(f.Division||'').toLowerCase()===div.toLowerCase() &&
+           String(f.Subdivision||'').toLowerCase()===String(sub||'').toLowerCase() &&
+           String(f.Tier||'').toLowerCase()===String(tier||'').toLowerCase() &&
+           String(f.Included||'').trim().toUpperCase()==='Y';
+  }).map(function(f){
+    const name=(LANG==='es'&&f.Feature_ES)?f.Feature_ES:f.Feature;
+    const val =(LANG==='es'&&f.Value_ES)?f.Value_ES:f.Value;
+    // Una categoria agrupa varias subdivisiones, asi que "Entrega / Galeria en
+    // linea" puede venir tres veces. Repetir no suma peso, hace ver la lista
+    // automatica. Se muestra una vez.
+    const k=String(name)+'\u0000'+String(val||'');
+    if(seen[k])return '';
+    seen[k]=1;
+    return '<div class="fl"><div class="fl-n">'+esc(name)+'</div>'+
+           '<div class="fl-v">'+esc(val||'')+'</div></div>';
+  }).join('');
+}
+
+function summary(){
+  let h='';
+  SUMMARY.forEach(function(d,i){
+    let body='', head='';
+
+    if(d.catering){
+      const cd=cateringDetail();
+      if(!cd)return;
+      head=cd.tier;
+      if(cd.head)body+='<div class="fhead">'+esc(cd.head)+'</div>';
+      cd.rows.forEach(function(r){
+        body+='<div class="fl"><div class="fl-n">'+esc(r.name)+'</div><div class="fl-v">'+
+              esc(r.val)+(r.badge?'<span class="fbadge">'+esc(r.badge)+'</span>':'')+
+              '</div></div>';
+      });
+      if(body)body+='<div class="fmenu"><a href="https://menu.cardonahall.com" target="_blank" rel="noopener">'+
+                    esc(TX('phrase','see_menu')||'See the menu')+' &rarr;</a></div>';
+    } else {
+      head=String(Q[d.head]||'');
+      if(!has(head))return;
+      // Cada subdivision ya se filtra con SU tier. Se arman por separado para
+      // saber cuantas trajeron contenido: con dos o mas se rotulan, porque
+      // "Cobertura" y "Sesion de fotos" son cosas distintas y en una lista
+      // plana eso se pierde. Con una sola el rotulo seria ruido.
+      const seen={}, got=[];
+      d.subs.forEach(function(sp){
+        const tier=String(Q[sp[1]]||'');
+        if(!has(tier))return;
+        const ln=featLinesFor(d.div,sp[0],tier,seen);
+        if(ln)got.push([sp[0],ln]);
+      });
+      body+=got.map(function(g){
+        const lb=g[0]?(TX('subdivision',g[0])||g[0]):'';
+        return (got.length>1&&lb?'<div class="fsub">'+esc(lb)+'</div>':'')+g[1];
+      }).join('');
     }
 
-    // ── 2. Un catalogo de producto ──────────────────────────────────────────
-    var name = p.sheet ? String(p.sheet) : '';
-    if (PUBLIC_CATALOGS.indexOf(name) === -1) return json_([]);
+    if(!has(head))return;
+    h+='<div class="sr" id="sr'+i+'">'+
+       '<div class="sr-head" onclick="document.getElementById(\'sr'+i+'\').classList.toggle(\'open\')">'+
+       '<div class="sr-l"><div class="sr-h"><div class="sr-dot" style="background:'+SUMCOL[d.key]+'"></div>'+
+       '<div class="sr-n">'+esc(t().cat[d.key])+'</div></div>'+
+       '<div class="sr-t">'+esc(cap(head))+'</div></div>'+
+       (body?'<div class="sr-x">+</div>':'')+'</div>'+
+       (body?'<div class="sr-body">'+body+'</div>':'')+'</div>';
+  });
+  return h;
+}
 
-    var sh = ss.getSheetByName(name);
-    if (!sh) return json_([]);
-    var vals = sh.getDataRange().getValues();
-    if (vals.length <= 1) return json_([]);
+function prices(){
+  const cats=['Price Venue','Price Catering','Price Decor','Price Entertainment','Price Photo'];
+  const sub=cats.reduce((a,k)=>a+num(Q[k]),0);
+  const fin=num(Q['Final Total'])||sub;
+  const sav=Math.max(0,sub-fin);
+  let h='<div class="pr">';
+  if(sav>0)h+='<div class="pl"><div class="pl-l">'+esc(t().sep)+'</div><div class="pl-v">'+money(sub)+'</div></div>';
+  h+='<div class="pl main"><div class="pl-l">'+esc(t().full)+'</div><div class="pl-v">'+money(fin)+'</div></div>';
+  if(sav>0)h+='<div class="pl save"><div class="pl-l">'+esc(t().save)+'</div><div class="pl-v">'+money(sav)+'</div></div>';
+  h+='<div class="pr-note">'+esc(t().note)+'</div></div>';
+  return h;
+}
 
-    var hdr = vals[0];
-
-    // Filtro de filas, si esta hoja tiene uno. Si la columna no existe se
-    // devuelve vacio: antes nada que la fila equivocada.
-    var flt = PUBLIC_ROW_FILTER[name] || null;
-    var fIdx = -1;
-    if (flt) {
-      fIdx = hdr.indexOf(flt.column);
-      if (fIdx === -1) return json_([]);
-    }
-
-    var rows = [];
-    for (var r = 1; r < vals.length; r++) {
-      if (flt && flt.allow.indexOf(String(vals[r][fIdx])) === -1) continue;
-      var o = {};
-      for (var c = 0; c < hdr.length; c++) {
-        if (hdr[c] === 'Cost') continue;            // los costos no salen nunca
-        o[hdr[c]] = normalize_(hdr[c], vals[r][c], tz);
-      }
-      rows.push(o);
-    }
-    return json_(rows);
-
-  } catch (err) {
-    // Sin detalles del error hacia afuera: un stack trace describe la hoja.
-    return json_(null);
+// 'Full Package' guarda dos cosas segun la epoca del registro: el modelo nuevo
+// escribe un Package_ID (PKG-QUI-PREMIER) y el viejo escribia un tier suelto
+// (prestige). Hay que entender los dos o las cotizaciones de una u otra epoca
+// se quedan sin nombre de paquete.
+function pkgLevel(){
+  const raw=String(Q['Full Package']||'').trim();
+  if(!has(raw))return '';
+  const u=raw.toUpperCase();
+  if(u.indexOf('PKG-')===0){
+    if(u.slice(-8)==='-PREMIER')return 'SIGNATURE';
+    if(u.slice(-8)==='-CLASSIC')return 'CLASSIC';
+    return '';
   }
+  const t=raw.toLowerCase();
+  return (t==='prestige'||t==='legacy')?'SIGNATURE':'CLASSIC';
 }
+
+function pkgName(){
+  const lbl=String(Q['Event Sub-Type']||Q['Event Type']||'').trim();
+  const lvl=pkgLevel();
+  if(lvl){
+    const m=LABELS.find(x=>String(x.Event_Label||'').trim().toLowerCase()===lbl.toLowerCase() &&
+                            String(x.Level||'')===lvl);
+    if(m&&m.Name)return m.Name;
+  }
+  return lbl;
+}
+
+function render(){
+  const guests=num(Q['Guests']), tables=num(Q['Tables']);
+  let meta=fmtDate(Q['Event Date']);
+  if(guests)meta+=' &nbsp;&middot;&nbsp; '+guests+' '+t().guests;
+  if(tables)meta+=' &nbsp;&middot;&nbsp; '+tables+' '+t().tables;
+
+  const html =
+   (DEMO?'<div class="demo">DEMO &mdash; datos de ejemplo, sin token</div>':'')+
+   '<div class="hero">'+
+     '<div class="lang"><button onclick="setLang(\'es\')" class="'+(LANG==='es'?'on':'')+'">ES</button>'+
+     '<button onclick="setLang(\'en\')" class="'+(LANG==='en'?'on':'')+'">EN</button></div>'+
+     '<div class="mark">Cardona Hall</div>'+
+     '<div class="pre">'+esc(TX('proposal','hero_for'))+'</div>'+
+     '<div class="who">'+esc(Q['Client Name'])+'</div>'+
+     '<div class="what">'+esc(pkgName())+'</div>'+
+     '<div class="when">'+meta+'</div><div class="orn"></div>'+
+   '</div>'+
+   prefBlock()+
+   '<div class="intro"><h2>'+esc(t().intro)+'</h2><p>'+esc(t().introd)+'</p></div>'+
+   moments()+
+   '<div class="sum"><div class="sum-h">'+esc(t().sumh)+'</div>'+
+     '<div class="sum-s">'+esc(pkgName())+'</div>'+summary()+'</div>'+
+   prices()+
+   closeBlock()+
+   '<div class="foot"><div class="foot-b">Cardona Hall</div>'+
+     '<div class="foot-a">'+esc(TX('proposal','contact_address'))+'</div>'+
+     '<div class="foot-r">Produced by Pilab Productions</div></div>';
+  document.getElementById('app').innerHTML=html;
+  window.scrollTo(0,0);
+}
+
+// El cierre cambia con el estado. En una reserva deja de ser oferta y pasa a
+// ser confirmacion: sin deposito, sin saldo y sin boton de reservar. Si las
+// filas de UI_Text no estan, igual se SUPRIME lo peligroso en vez de caer al
+// texto de cotizacion.
+function closeBlock(){
+  const res=isReserved();
+  const title=res?esc(TX('proposal','reserved_title')):depLine();
+  const body =res?esc(TX('proposal','reserved_body')):esc(t().closed);
+  const cta  =res?esc(TX('proposal','reserved_cta')):esc(t().book);
+  const phone=TX('proposal','contact_phone');
+  let h='<div class="close">';
+  if(title)h+='<div class="close-t">'+title+'</div>';
+  if(body) h+='<div class="close-d">'+body+'</div>';
+  if(cta)  h+='<button class="btn" onclick="book()">'+cta+'</button>';
+  const small=[res?'':esc(t().or), phone?esc(phone):''].filter(function(x){return x;});
+  if(small.length)h+='<div class="close-s">'+small.join(' &nbsp;&middot;&nbsp; ')+'</div>';
+  return h+'</div>';
+}
+function setLang(l){ LANG=l; TL=null; render(); }
+function book(){
+  // El numero va sin parentesis ni guiones: se limpia por si la celda los trae.
+  // Y se corta en el punto ANTES de limpiar: la celda esta guardada como numero
+  // ('18622320117.0') y el .0 se convertia en un digito mas, asi que el boton
+  // abria WhatsApp a un numero de doce digitos que no existe.
+  const wa=String(TX('proposal','contact_wa')||'').split('.')[0].replace(/[^0-9]/g,'');
+  if(!wa)return;
+  // Un cliente que ya reservo no puede escribir 'quiero reservar mi fecha'.
+  const tpl=(isReserved()&&TX('proposal','reserved_wa'))||TX('proposal','wa_message')||'';
+  const msg=encodeURIComponent(String(tpl).replace('{d}',Q['Event Date']||''));
+  window.open('https://wa.me/'+wa+'?text='+msg,'_blank');
+}
+
+function fail(){
+  const f=FB[LANG]||FB.es;
+  const ti=TX('proposal','notfound_title')||f.nf;
+  const bo=TX('proposal','notfound_body')||f.nfd;
+  document.getElementById('app').innerHTML=
+    '<div class="msg"><b>'+esc(ti)+'</b>'+esc(bo)+'<br><br>'+
+    esc(TX('proposal','contact_phone')||FB.tel)+'</div>';
+}
+
+// ── arranque ────────────────────────────────────────────────────────────────
+async function boot(){
+  const qs=new URLSearchParams(location.search);
+  const tok=qs.get('t');
+  ATTABLE=String(qs.get(TABLE_FLAG)||'').toLowerCase()===TABLE_VALUE;
+  try{
+    const [feat,labels,txt,ct,cq,cr,br,seq]=await Promise.all([
+      fetch(API+'?sheet=Package_Features').then(r=>r.json()),
+      fetch(API+'?sheet=Package_Labels').then(r=>r.json()),
+      fetch(API+'?sheet=UI_Text').then(r=>r.json()),
+      fetch(API+'?sheet=Catering_Tiers').then(r=>r.json()),
+      fetch(API+'?sheet=Catering_Quantities').then(r=>r.json()),
+      fetch(API+'?sheet=Catering_Ranges').then(r=>r.json()),
+      fetch(API+'?sheet=Business_Rules').then(r=>r.json()),
+      fetch(API+'?sheet=Sequence').then(r=>r.json())
+    ]);
+    FEAT=Array.isArray(feat)?feat:[];
+    LABELS=Array.isArray(labels)?labels:[];
+    TXT=Array.isArray(txt)?txt:[];
+    CTIERS=Array.isArray(ct)?ct.filter(function(x){return x&&x.Line;}):[];
+    CQTY=Array.isArray(cq)?cq.filter(function(x){return x&&x.Tier;}):[];
+    CRANGES=Array.isArray(cr)?cr.filter(function(x){return x&&x.Range_ID;}):[];
+    RULES=Array.isArray(br)?br:[];
+    // La hoja manda el orden, pero la pagina no se fia de el: ordena por
+    // bloque y por Order, para que insertar una fila al final de la hoja no
+    // mueva un momento de lugar en la propuesta.
+    SEQUENCE=(Array.isArray(seq)?seq:[])
+      .filter(function(x){return x&&x['Moment_ID']&&x['Block'];})
+      .map(seqRow)
+      .sort(function(a,b){return (a.block-b.block)||(a.order-b.order);});
+    BLOCKS=seqBlocks();
+    TL=null;
+    // Sin UI_Text no hay titulos ni boton. Mejor el mensaje de error que una
+    // pagina en blanco frente al cliente.
+    if(!TX('proposal','cta_book'))return fail();
+    // Sin secuencia no hay propuesta: los momentos SON la propuesta. Una
+    // pagina con precios y boton de reservar pero sin un solo momento es peor
+    // que un error, porque el cliente la lee como si eso fuera todo lo que
+    // recibe. Si esto falla, la hoja `Sequence` no esta en PUBLIC_CATALOGS del
+    // endpoint, o el despliegue no se renovo.
+    if(!SEQUENCE.length)return fail();
+    if(tok){
+      const q=await fetch(API+'?token='+encodeURIComponent(tok)).then(r=>r.json());
+      if(!q||!q['Client Name'])return fail();
+      Q=q;
+      // Una cancelada conserva su token. Su enlace responde lo mismo que un
+      // token inexistente, en vez de abrir una pagina con precios y un boton
+      // de reservar. Lo mas fuerte seria que el backend no mandara la fila.
+      if(isDead())return fail();
+      // Si la secuencia no trae ni un momento para este tipo de evento, la
+      // pagina mostraria precios y boton de reservar sin un solo momento, y el
+      // cliente lo lee como si eso fuera todo lo que recibe. Los nueve tipos
+      // guardados hoy tienen filas; esto cubre el dia que se agregue un tipo al
+      // cotizador antes que sus filas a la hoja.
+      if(!SEQUENCE.some(etOk))return fail();
+    }else{
+      DEMO=true; Q=SAMPLE;
+    }
+    render();
+  }catch(e){ fail(); }
+}
+
+// Datos de ejemplo para abrir el archivo sin token y ver la pagina funcionando.
+const SAMPLE={'Client Name':'Valentina Restrepo','Event Type':'quinceanera',
+ 'Event Sub-Type':'Quinceañera','Event Date':'2027-05-22','Guests':80,'Tables':10,
+ 'Full Package':'PKG-QUI-PREMIER','Venue Tier':'Prestige',
+ 'Catering Line':'collection','Catering Plan':'prestige',
+ 'Decor Plan':'Prestige','Decor Honor Tier':'Prestige','Decor CP Tier':'Elegant',
+ 'Decor Dining Tier':'Prestige','Decor Extras Tier':'Prestige',
+ 'Entertainment Plan':'Elegant',
+ 'Photo Tier':'Prestige','Photo Shoot':'Legacy','Photo Video':'',
+ 'Photo Prints':'gallery','Photo Plan':'',
+ 'Price Venue':2500,'Price Catering':3600,
+ 'Price Decor':2000,'Price Entertainment':1600,'Price Photo':3300,'Final Total':11800,
+ 'Created Date':new Date(Date.now()-5*864e5).toISOString().slice(0,10)};
+
+boot();
+</script>
+</body>
+</html>
