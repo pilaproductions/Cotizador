@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cardona Hall — Quotation System v90</title>
+<title>Cardona Hall — Quotation System v91</title>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600;700&family=Montserrat:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{--gold:#C9A84C;--gold-light:#E8D5A3;--gold-pale:#FDF8EE;--gold-border:#D4B86A;--black:#0A0A0A;--dark:#1A1A1A;--dark2:#242424;--gray:#5A5A5A;--gray-light:#F5F5F5;--white:#FFFFFF;--red:#8B2020;--red-light:#FDECEA;--green:#1E5C2E;--green-light:#EAF4ED;--blue:#1A3A6B;--orange:#B85C00;--orange-light:#FFF3E0;}
@@ -213,7 +213,7 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
 
 <div class="page">
 <div class="header">
-  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v90</span></div></div>
+  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v91</span></div></div>
   <div class="header-right">
     <div class="cot-box" id="cotNumber">COT-—</div>
     <div class="cot-meta">Created: <span id="createdDate">—</span> &nbsp;·&nbsp; Status: <span class="status-pill" id="statusPill">NEW</span></div>
@@ -2445,10 +2445,25 @@ function setDelivery(cot,token,name,phone){
 function clearDelivery(){lastDelivery={cot:'',token:'',name:'',phone:''};}
 // La URL base sale de Business_Rules proposal/base_url. Sin fila no hay enlace:
 // antes nada que una URL inventada en el codigo.
-function proposalLink(token){
+//
+// `atTable` agrega el marcador de modo mesa. La propuesta lo lee y, mientras el
+// cliente esta sentado al frente, se calla dos cosas: la linea del deposito, que
+// seria un segundo numero encima del primero antes de que nadie haya pedido
+// reservar, y la banda de preferencia de fecha, que pone en pantalla como reloj
+// algo que James acaba de decir de viva voz.
+//
+// Solo el QR lo lleva. El enlace de Copiar y el de WhatsApp van limpios, porque
+// esos son los que la familia abre en casa horas despues, y ahi las dos cosas si
+// tienen que aparecer. Si el cliente reenvia el enlace del QR a su mama, ella
+// tampoco las ve: es el costo aceptado de no guardar estado en ninguna parte.
+// Es un parametro de enlace, no un dato de negocio: vive aqui igual que `t`.
+const PROPOSAL_TABLE_FLAG='v', PROPOSAL_TABLE_VALUE='m';
+function proposalLink(token,atTable){
   const base=ruleStr('proposal','base_url').trim();
   if(!base||!token)return '';
-  return base+(base.indexOf('?')>-1?'&':'?')+'t='+encodeURIComponent(token);
+  let u=base+(base.indexOf('?')>-1?'&':'?')+'t='+encodeURIComponent(token);
+  if(atTable)u+='&'+PROPOSAL_TABLE_FLAG+'='+PROPOSAL_TABLE_VALUE;
+  return u;
 }
 function firstName(full){return String(full||'').trim().split(/\s+/)[0]||'';}
 // El telefono del formulario viene como (000) 000-0000. wa.me lo quiere en
@@ -2504,7 +2519,9 @@ function drawQr(canvas,text,px){
   return r;
 }
 function openQr(){
-  const link=proposalLink(lastDelivery.token);
+  // El unico enlace con el marcador de mesa: este codigo se escanea con el
+  // cliente sentado al frente.
+  const link=proposalLink(lastDelivery.token,true);
   if(!link){showToast('No hay propuesta guardada','warn');return;}
   const cv=document.getElementById('qrCanvas');if(!cv)return;
   const px=Math.min(560,Math.max(320,Math.floor(Math.min(window.innerWidth,window.innerHeight)*0.62)));
