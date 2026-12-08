@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cardona Hall — Quotation System v91</title>
+<title>Cardona Hall — Quotation System v93</title>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600;700&family=Montserrat:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{--gold:#C9A84C;--gold-light:#E8D5A3;--gold-pale:#FDF8EE;--gold-border:#D4B86A;--black:#0A0A0A;--dark:#1A1A1A;--dark2:#242424;--gray:#5A5A5A;--gray-light:#F5F5F5;--white:#FFFFFF;--red:#8B2020;--red-light:#FDECEA;--green:#1E5C2E;--green-light:#EAF4ED;--blue:#1A3A6B;--orange:#B85C00;--orange-light:#FFF3E0;}
@@ -213,7 +213,7 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
 
 <div class="page">
 <div class="header">
-  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v91</span></div></div>
+  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v93</span></div></div>
   <div class="header-right">
     <div class="cot-box" id="cotNumber">COT-—</div>
     <div class="cot-meta">Created: <span id="createdDate">—</span> &nbsp;·&nbsp; Status: <span class="status-pill" id="statusPill">NEW</span></div>
@@ -602,7 +602,7 @@ const catalog={
   cateringPPX:{},    // tierKey -> price/person
   // rebuilt price structures (same shape the old constants had)
   VENUE:{}, HONOR:{}, DINING:{}, CP:{}, EXTRAS:{}, SOUND:{}, ENT:{}, PHOTO:{},
-  GUEST_TABLES:{}, guestRanges:[]
+  GUEST_TABLES:{}, guestRanges:[], ui:{}
 };
 
 async function loadCatalogs(){
@@ -614,12 +614,20 @@ async function loadCatalogs(){
       return Array.isArray(d)?d:[];
     }catch(e){return [];}
   };
-  const [svc,rules,addons,catTiers,pkgInc,pkgs,pkgLvl,pkgFeat,catQty,catRng,catCfg,colors,pkgLabels]=await Promise.all([
+  const [svc,rules,addons,catTiers,pkgInc,pkgs,pkgLvl,pkgFeat,catQty,catRng,catCfg,colors,pkgLabels,uiText]=await Promise.all([
     get('Service_Catalog'), get('Business_Rules'), get('Addon_Catalog'), get('Catering_Tiers'), get('Package_Includes'),
     get('Packages'), get('Package_Levels'), get('Package_Features'),
     get('Catering_Quantities'), get('Catering_Ranges'), get('Catering_Config'),
-    get('Color_Catalog'), get('Package_Labels')
+    get('Color_Catalog'), get('Package_Labels'), get('UI_Text')
   ]);
+  // UI_Text: los textos de cara al cliente, en ES y EN. El modo cliente no
+  // lleva una sola palabra escrita aqui.
+  catalog.ui={};
+  (uiText||[]).forEach(function(r){
+    if(!r['Group']||!r['Key'])return;
+    catalog.ui[String(r['Group']).trim()+'|'+String(r['Key']).trim()]=
+      {en:r['EN']||'', es:r['ES']||''};
+  });
   // --- Packages / Package_Levels / Package_Features: el modelo comercial.
   // Hasta ahora el cotizador no leia ninguna de las tres.
   const isOn=isActive;
@@ -1023,6 +1031,23 @@ window.onload=async()=>{
     const icon=document.querySelector('.cal-icon');
     if(state.calOpen&&!wrap.contains(e.target)&&e.target!==icon){popup.classList.remove('show');state.calOpen=false;}
   });
+};
+
+
+// ── La puerta del motor hacia afuera ──────────────────────────────────────
+// `cliente.html` carga este archivo en un marco oculto y lo maneja desde ahi:
+// escribe en los mismos campos, llama a los mismos handlers y lee los mismos
+// precios. Asi la pantalla del cliente puede rehacerse cuantas veces haga
+// falta sin volver a tocar el archivo donde vive el motor.
+//
+// Las funciones declaradas con `function` ya se asoman solas al ambito global.
+// `state` y `catalog` estan declarados con `const`, que NO se asoma, asi que
+// sin esto el documento vecino ve las funciones pero no los datos. Se exponen
+// por getter, no por copia: una copia quedaria congelada en el arranque.
+window.MOTOR={
+  get state(){return state;},
+  get catalog(){return catalog;},
+  get listo(){return !!(catalog&&catalog.loaded);}
 };
 
 function statusLabel(internal){
