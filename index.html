@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cardona Hall — Quotation System v93</title>
+<title>Cardona Hall — Quotation System v94</title>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600;700&family=Montserrat:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{--gold:#C9A84C;--gold-light:#E8D5A3;--gold-pale:#FDF8EE;--gold-border:#D4B86A;--black:#0A0A0A;--dark:#1A1A1A;--dark2:#242424;--gray:#5A5A5A;--gray-light:#F5F5F5;--white:#FFFFFF;--red:#8B2020;--red-light:#FDECEA;--green:#1E5C2E;--green-light:#EAF4ED;--blue:#1A3A6B;--orange:#B85C00;--orange-light:#FFF3E0;}
@@ -213,7 +213,7 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
 
 <div class="page">
 <div class="header">
-  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v93</span></div></div>
+  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v94</span></div></div>
   <div class="header-right">
     <div class="cot-box" id="cotNumber">COT-—</div>
     <div class="cot-meta">Created: <span id="createdDate">—</span> &nbsp;·&nbsp; Status: <span class="status-pill" id="statusPill">NEW</span></div>
@@ -641,7 +641,7 @@ async function loadCatalogs(){
   (pkgLabels||[]).forEach(function(r){
     if(!r['Event_Label']||!r['Level']||!isOn(r['Active']))return;
     catalog.packageLabels[String(r['Event_Label']).trim()+'|'+String(r['Level']).trim().toUpperCase()]=
-      {name:r['Name']||'',tagline:r['Tagline']||''};
+      {name:r['Name']||'',tagline:r['Tagline']||'',taglineEs:r['Tagline_ES']||''};
   });
   catalog.packageLevels={};
   (pkgLvl||[]).forEach(function(r){
@@ -687,12 +687,18 @@ async function loadCatalogs(){
   // --- addons ---
   catalog.addons=addons;
 
-  // --- Package_Includes: 'Division|Tier' -> {tagline, section} ---
+  // --- Package_Includes: 'Division|Tier' -> {tagline, taglineEs, section} ---
+  // `Quote_Tagline` es la frase de venta que el cliente ya lee en su documento,
+  // y esta en ingles. La pantalla de la reunion es en espanol, asi que la
+  // columna `Quote_Tagline_ES` la acompana; si la fila no la trae, se cae al
+  // ingles en vez de quedar en blanco.
   (pkgInc||[]).forEach(r=>{
     const div=r['Division'], tier=r['Tier'];
     if(!div||!tier)return;
     catalog.packageIncludes[div+'|'+tier]={
-      tagline:r['Quote_Tagline']||'', section:r['Magazine_Section']||''
+      tagline:r['Quote_Tagline']||'',
+      taglineEs:r['Quote_Tagline_ES']||'',
+      section:r['Magazine_Section']||''
     };
   });
 
@@ -1386,7 +1392,8 @@ function packageLevelOf(pkgId){
 // Nombre y tagline que ve el cliente. Si no hay etiqueta para ese tipo de
 // evento, cae al nombre interno de Packages y nada se rompe.
 function packageLabelFor(pkg){
-  const fb={name:(pkg&&(pkg['Name']||pkg['Package_ID']))||'',tagline:(pkg&&pkg['Tagline'])||''};
+  const fb={name:(pkg&&(pkg['Name']||pkg['Package_ID']))||'',
+            tagline:(pkg&&pkg['Tagline'])||'',taglineEs:(pkg&&pkg['Tagline_ES'])||''};
   if(!pkg)return fb;
   const lvl=packageLevelOf(pkg['Package_ID']);
   if(!lvl)return fb;
