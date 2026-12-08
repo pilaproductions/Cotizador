@@ -88,6 +88,28 @@ body{background:var(--black);color:var(--white);overflow:hidden;
      font-family:inherit;text-transform:uppercase}
 .cli-cta[disabled]{background:#333;color:#666;cursor:default}
 .cli-soon{font-size:22px;color:#6A6A6A;padding:60px 0}
+/* ── Ventanas de categoria ──────────────────────────────────────────────── */
+.ct-q{font-size:26px;line-height:1.35;color:var(--gold-light);font-weight:300;
+     border-left:3px solid var(--gold);padding-left:20px;margin-bottom:34px;max-width:1200px}
+.ct-tiers{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:34px}
+.ct-t{min-width:240px;height:84px;padding:0 34px;font-size:22px;letter-spacing:2px;
+     background:var(--field);color:#C8C8C8;border:1px solid var(--field-line);
+     cursor:pointer;font-family:inherit;text-transform:uppercase}
+.ct-t.on{background:var(--gold);color:var(--black);border-color:var(--gold);font-weight:600}
+.ct-t[disabled]{opacity:.35;cursor:default}
+.ct-cols{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);
+     gap:46px;max-width:1600px;align-items:start}
+.ct-h{font-size:17px;letter-spacing:2.4px;color:var(--muted);text-transform:uppercase;
+     margin-bottom:16px}
+.ct-l{list-style:none}
+.ct-l li{font-size:21px;line-height:1.45;padding:7px 0 7px 34px;position:relative;color:#E4E4E4}
+.ct-l li:before{content:'\2713';position:absolute;left:0;color:var(--gold);font-size:19px}
+.ct-l li span{color:var(--muted);font-size:18px}
+.ct-up li{color:#9A9A9A}
+.ct-up li:before{content:'+';color:#7A6A3A}
+.ct-none{font-size:20px;color:#6A6A6A}
+.ct-day{font-size:19px;color:var(--muted);margin:-20px 0 30px}
+
 /* ── Ventana 2 · El paquete ─────────────────────────────────────────────── */
 .pk-wrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(430px,1fr));
      gap:28px;max-width:1700px}
@@ -367,6 +389,7 @@ function render(){
   el0.className=(USO==='cozyla')?'':('uso-'+USO);
   const cuerpo=(CLI_WIN===1)?portada()
     :(CLI_WIN===2)?paquete()
+    :CATS[CLI_WIN]?categoria(CLI_WIN)
     :'<div class="cli-soon">'+esc(TX('soon'))+'</div>';
   document.getElementById('cli').innerHTML=
     cabecera()+nav()+
@@ -377,7 +400,9 @@ function render(){
       ? '<div class="cli-foot"><div class="cli-read" id="read"></div>'+
         '<button class="cli-cta" id="cta" onclick="next()"></button></div>'
       : '<div class="cli-foot"><button class="cli-back" onclick="ir('+(CLI_WIN-1)+')">'+
-        esc(TX('back'))+'</button><div class="cli-read"></div></div>');
+        esc(TX('back'))+'</button><div class="cli-read"></div>'+
+        (CATS[CLI_WIN]?('<button class="cli-cta" onclick="seguir()">'+esc(TX('cta_next'))+'</button>'):'')+
+        '</div>');
   foot();
 }
 
@@ -532,7 +557,118 @@ async function empezarOtra(){
   render();
 }
 
+
+// ── Ventanas 3 a 7 · las categorias ───────────────────────────────────────
+// Cada ventana es recorrido, no armado: ella ve lo que su paquete trae y donde
+// puede subir. Una sola fila de botones de tier; las subdivisiones, cuando las
+// haya, iran detras de un desplegable cerrado.
+//
+// Nada de esto decide: los tiers salen del propio <select> del cotizador, la
+// lista de incluidos de Package_Features, y al elegir se llama al handler del
+// cotizador — que es quien sabe que elegir salon cambia las opciones de comida.
+const CATS={
+  3:{div:'Venue', campo:'venueTier', handler:'onVenueTierChange', chip:'venue',  titulo:'w3_venue'}
+};
+const TIER_ORDER=['essential','elegant','prestige','legacy'];
+function cap(x){x=String(x||'');return x?x.charAt(0).toUpperCase()+x.slice(1):'';}
+// "Prestige (Sat)" es como lo nombra el modo interno: el parentesis dice que
+// dias aplica, que es informacion para cotizar, no para vender.
+function nombreTier(o){
+  return String(o.textContent||'').replace(/\s*\([^)]*\)\s*$/,'').trim();
+}
+
+// La pregunta de la categoria: la del primer momento que esa categoria cubre,
+// segun la columna Chips de Sequence. El vinculo ya existe en la hoja; aqui no
+// se inventa ninguno.
+function preguntaDe(chip){
+  const seq=(M.MOTOR.catalog.sequence)||[];
+  const et=String(st().eventType||'').trim().toLowerCase();
+  let mejor=null;
+  seq.forEach(function(r){
+    const tipos=String(r['Event_Type']||'').toLowerCase();
+    if(et&&tipos.indexOf(et)<0)return;
+    const chips=String(r['Chips']||'').toLowerCase();
+    if(chips.split(',').map(function(x){return x.trim();}).indexOf(chip)<0)return;
+    const o=[Number(r['Block'])||0,Number(r['Order'])||0];
+    if(!mejor||o[0]<mejor.o[0]||(o[0]===mejor.o[0]&&o[1]<mejor.o[1]))
+      mejor={o:o,r:r};
+  });
+  if(!mejor)return '';
+  return String((CLI_LANG==='en')?(mejor.r['Ask_EN']||mejor.r['Ask_ES']||'')
+                                 :(mejor.r['Ask_ES']||mejor.r['Ask_EN']||''));
+}
+
+// Las caracteristicas de un tier, en el idioma de la pantalla.
+function rasgos(div,tier){
+  const k=div+'|-|'+cap(tier);
+  return ((M.MOTOR.catalog.packageFeatures||{})[k]||[]).filter(function(f){return f.show;});
+}
+function texto(f){
+  const n=(CLI_LANG==='es'&&f.featureEs)?f.featureEs:f.feature;
+  const v=(CLI_LANG==='es'&&f.valueEs)?f.valueEs:f.value;
+  return {n:n,v:v};
+}
+
+function categoria(n){
+  const c=CATS[n];
+  const sel=MD.getElementById(c.campo);
+  if(!sel)return '<div class="cli-soon">'+esc(TX('soon'))+'</div>';
+  const actual=String(sel.value||'').toLowerCase();
+  const todas=Array.from(sel.options).filter(function(o){return o.value&&o.value!=='na';});
+  // El motor ya decidio cuales no aplican para este dia: `updateVenueOptions`
+  // deshabilita los que estan por debajo del piso del dia — un sabado va desde
+  // Prestige. No se dibujan: un boton apagado delante del cliente solo invita a
+  // preguntar por que no, y escribir el valor igual se lo saltaba.
+  const opciones=todas.filter(function(o){return !o.disabled;});
+  const ocultos=todas.length-opciones.length;
+
+  let bt='<div class="ct-tiers">';
+  opciones.forEach(function(o){
+    bt+='<button class="ct-t'+(o.value.toLowerCase()===actual?' on':'')+'"'+
+        (sel.disabled?' disabled':'')+
+        ' onclick="elegirTier('+n+',\''+esc(o.value)+'\')">'+esc(nombreTier(o))+'</button>';
+  });
+  bt+='</div>';
+  if(ocultos>0)bt+='<div class="ct-day">'+esc(TX('ct_day_note').replace(/\{day\}/g,dow()))+'</div>';
+
+  const trae=rasgos(c.div,actual).filter(function(f){return f.included;});
+  const sig=TIER_ORDER[TIER_ORDER.indexOf(actual)+1];
+  const sube=sig?rasgos(c.div,sig).filter(function(f){
+    return f.included&&!trae.some(function(t){return t.feature===f.feature;});}):[];
+
+  let col='<div class="ct-cols"><div><div class="ct-h">'+esc(TX('inc_title'))+'</div>';
+  col+=trae.length?('<ul class="ct-l">'+trae.map(function(f){
+        const t=texto(f);
+        return '<li>'+esc(t.n)+(t.v?' <span>'+esc(t.v)+'</span>':'')+'</li>';}).join('')+'</ul>')
+      :('<div class="ct-none">'+esc(TX('ct_pick'))+'</div>');
+  col+='</div><div>';
+  if(sube.length){
+    const eo=opciones.find(function(o){return o.value.toLowerCase()===sig;});
+    const et=eo?nombreTier(eo):'';
+    col+='<div class="ct-h">'+esc(TX('up_title').replace(/\{tier\}/g,String(et||cap(sig)).trim()))+'</div>'+
+         '<ul class="ct-l ct-up">'+sube.map(function(f){
+            const t=texto(f);
+            return '<li>'+esc(t.n)+(t.v?' <span>'+esc(t.v)+'</span>':'')+'</li>';}).join('')+'</ul>';
+  }
+  col+='</div></div>';
+
+  const q=preguntaDe(c.chip);
+  return (q?('<div class="ct-q">'+esc(q)+'</div>'):'')+
+         '<div class="cli-h">'+esc(TX(c.titulo))+'</div>'+
+         '<div class="cli-sub">'+esc(TX('ct_sub'))+'</div>'+bt+col;
+}
+
+// Elegir escribe en el campo del cotizador y llama a SU handler: ahi vive que
+// elegir salon cambia las opciones de comida, y que una sede externa lo apaga.
+function elegirTier(n,v){
+  const c=CATS[n];
+  set(c.campo,v,c.handler);
+  if(typeof M.calcTotal==='function')M.calcTotal();
+  render();
+}
+
 function idioma(l){CLI_LANG=(l==='en')?'en':'es';render();}
+function seguir(){CLI_WARN='';CLI_WIN=Math.min(WINS.length,CLI_WIN+1);render();}
 function next(){if(faltan().length)return;CLI_WARN='';CLI_WIN=Math.min(WINS.length,CLI_WIN+1);render();}
 // Solo hacia atras, o a una ventana ya recorrida. Avanzar se hace eligiendo,
 // no saltando: una ventana adelantada dejaria sin decidir la de atras.
