@@ -92,9 +92,15 @@ body{background:var(--black);color:var(--white);overflow:hidden;
 .ct-q{font-size:26px;line-height:1.35;color:var(--gold-light);font-weight:300;
      border-left:3px solid var(--gold);padding-left:20px;margin-bottom:34px;max-width:1200px}
 .ct-tiers{display:flex;gap:16px;flex-wrap:wrap;margin-bottom:34px}
-.ct-t{min-width:240px;height:84px;padding:0 34px;font-size:22px;letter-spacing:2px;
+.ct-t{min-width:240px;min-height:84px;padding:14px 34px;font-size:22px;letter-spacing:2px;
      background:var(--field);color:#C8C8C8;border:1px solid var(--field-line);
-     cursor:pointer;font-family:inherit;text-transform:uppercase}
+     cursor:pointer;font-family:inherit;text-transform:uppercase;
+     display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px}
+.ct-t small{font-size:14px;letter-spacing:1.2px;text-transform:none;color:var(--muted)}
+.ct-t.on small{color:#5E4C12}
+.ct-step{font-size:17px;letter-spacing:2.4px;color:var(--muted);text-transform:uppercase;
+     margin-bottom:14px}
+.ct-model{font-size:19px;color:var(--gold-light);margin-top:20px}
 .ct-t.on{background:var(--gold);color:var(--black);border-color:var(--gold);font-weight:600}
 .ct-t[disabled]{opacity:.35;cursor:default}
 .ct-cols{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);
@@ -567,14 +573,35 @@ async function empezarOtra(){
 // lista de incluidos de Package_Features, y al elegir se llama al handler del
 // cotizador — que es quien sabe que elegir salon cambia las opciones de comida.
 const CATS={
-  3:{div:'Venue', campo:'venueTier', handler:'onVenueTierChange', chip:'venue',  titulo:'w3_venue'}
+  3:{chip:'venue',    titulo:'w3_venue',      fuente:'features', div:'Venue',
+     pasos:[{campo:'venueTier', handler:'onVenueTierChange'}]},
+  // La comida es la primera con dos campos encadenados: el plan no existe
+  // hasta que hay linea, y es el handler del cotizador el que lo llena. Esta
+  // pantalla no sabe que planes tiene cada linea, y no necesita saberlo.
+  4:{chip:'catering', titulo:'w4_catering',   fuente:'catering',
+     pasos:[{campo:'cateringLine', handler:'onCateringLineChange', rot:'f_line'},
+            {campo:'cateringPlan', handler:'onCateringPlanChange', rot:'f_plan'}]}
 };
 const TIER_ORDER=['essential','elegant','prestige','legacy'];
 function cap(x){x=String(x||'');return x?x.charAt(0).toUpperCase()+x.slice(1):'';}
-// "Prestige (Sat)" es como lo nombra el modo interno: el parentesis dice que
-// dias aplica, que es informacion para cotizar, no para vender.
-function nombreTier(o){
-  return String(o.textContent||'').replace(/\s*\([^)]*\)\s*$/,'').trim();
+
+// Ningun precio puede llegar a esta pantalla. El modo interno cuelga el precio
+// por persona del nombre del plan ("Traditional - $20/person") y los dias del
+// tier de salon ("Prestige (Sat)"). El nombre sale de la hoja cuando la hoja lo
+// tiene, y en todo caso se corta en el guion largo y en el parentesis: el
+// precio se presenta una sola vez y completo, al final, no suelto en una
+// pantalla de 32" delante de la familia.
+function nombreOpcion(campo,o){
+  const cat=(M&&M.MOTOR)?M.MOTOR.catalog:{};
+  const db=(campo==='cateringPlan')?((cat.cateringTierName||{})[o.value]||''):'';
+  return String(db||o.textContent||'').split('—')[0]
+         .replace(/\s*\([^)]*\)\s*$/,'').trim();
+}
+function nombreDeValor(campo,valor){
+  const sel=MD.getElementById(campo);
+  const o=sel?Array.from(sel.options).find(function(x){
+    return String(x.value).toLowerCase()===String(valor).toLowerCase();}):null;
+  return o?nombreOpcion(campo,o):cap(valor);
 }
 
 // La pregunta de la categoria: la del primer momento que esa categoria cubre,
@@ -609,47 +636,145 @@ function texto(f){
   return {n:n,v:v};
 }
 
-function categoria(n){
-  const c=CATS[n];
-  const sel=MD.getElementById(c.campo);
-  if(!sel)return '<div class="cli-soon">'+esc(TX('soon'))+'</div>';
-  const actual=String(sel.value||'').toLowerCase();
-  const todas=Array.from(sel.options).filter(function(o){return o.value&&o.value!=='na';});
-  // El motor ya decidio cuales no aplican para este dia: `updateVenueOptions`
-  // deshabilita los que estan por debajo del piso del dia — un sabado va desde
-  // Prestige. No se dibujan: un boton apagado delante del cliente solo invita a
-  // preguntar por que no, y escribir el valor igual se lo saltaba.
-  const opciones=todas.filter(function(o){return !o.disabled;});
-  const ocultos=todas.length-opciones.length;
-
-  let bt='<div class="ct-tiers">';
-  opciones.forEach(function(o){
-    bt+='<button class="ct-t'+(o.value.toLowerCase()===actual?' on':'')+'"'+
-        (sel.disabled?' disabled':'')+
-        ' onclick="elegirTier('+n+',\''+esc(o.value)+'\')">'+esc(nombreTier(o))+'</button>';
-  });
-  bt+='</div>';
-  if(ocultos>0)bt+='<div class="ct-day">'+esc(TX('ct_day_note').replace(/\{day\}/g,dow()))+'</div>';
-
+// ── Lo que trae y lo que suma ─────────────────────────────────────────────
+// Dos fuentes, una por categoria, porque la base las guarda distinto: el salon
+// tiene lista de caracteristicas en Package_Features; la comida tiene una
+// frase por plan en Catering_Tiers.Includes_ES. Catering no tiene NI UNA fila
+// en Package_Features — por eso no se puede usar el mismo camino. Ninguna de
+// las dos listas se escribe aqui.
+function contenidoFeatures(c){
+  const campo=c.pasos[0].campo;
+  const actual=String(val(campo)||'').toLowerCase();
   const trae=rasgos(c.div,actual).filter(function(f){return f.included;});
   const sig=TIER_ORDER[TIER_ORDER.indexOf(actual)+1];
   const sube=sig?rasgos(c.div,sig).filter(function(f){
     return f.included&&!trae.some(function(t){return t.feature===f.feature;});}):[];
+  return {trae:trae.map(texto), sube:sube.map(texto), titulo:'up_title',
+          sigNombre:sig?nombreDeValor(campo,sig):'', nota:''};
+}
+
+// La frase de la hoja trae sus partes separadas por '+', que es como se
+// escribio para el documento. Partirla da la lista sin inventar nada.
+function partes(txt){
+  return String(txt||'').split('+').map(function(x){return x.trim();})
+         .filter(function(x){return x;});
+}
+function fraseIncluye(short){
+  const e=(M.MOTOR.catalog.cateringIncludes||{})[short]||{};
+  return (CLI_LANG==='es')?(e.es||e.en||''):(e.en||e.es||'');
+}
+function nombrePlan(short){
+  const cat=M.MOTOR.catalog;
+  const t=((cat.cateringTierName||{})[short])||cap(short);
+  const l=((cat.cateringLineOf||{})[short])||'';
+  const actual=((cat.cateringLineOf||{})[String(val('cateringPlan')||'')])||'';
+  return (l&&l!==actual&&l!==t)?(l+' '+t):t;
+}
+function contenidoCatering(){
+  const plan=String(val('cateringPlan')||'');
+  const cat=M.MOTOR.catalog;
+  const rank=cat.cateringRank||{};
+  const trae=partes(fraseIncluye(plan)).map(function(x){return {n:x,v:''};});
+  // El siguiente es el que sigue por Rank, no por precio: quien sube a quien
+  // es criterio de James, igual que Offer_Rank en la propuesta.
+  const r0=rank[plan]||0;
+  let sig='', mejor=0;
+  if(r0)Object.keys(rank).forEach(function(k){
+    if(rank[k]<=r0)return;
+    if(!mejor||rank[k]<mejor){mejor=rank[k];sig=k;}
+  });
+  // Dentro de la misma linea las dos frases estan escritas con el mismo
+  // vocabulario, asi que restarlas da exactamente lo que suma el plan de
+  // arriba. Cruzando de linea NO: Prestige dice "acompanamientos" donde Legacy
+  // dice "arroz" y "pasta", y la resta afirmaria que Legacy agrega el arroz que
+  // Prestige ya trae. Ahi no se resta — se muestra entera la mesa del otro
+  // plan, con su propio titulo. Afirmar menos es mejor que afirmar mal.
+  const lineaDe=cat.cateringLineOf||{};
+  const cruza=!!sig&&(String(lineaDe[sig]||'')!==String(lineaDe[plan]||''));
+  const base=trae.map(function(t){return t.n.toLowerCase();});
+  const sube=!sig?[]:partes(fraseIncluye(sig)).filter(function(x){
+      return cruza||base.indexOf(x.toLowerCase())<0;
+    }).map(function(x){return {n:x,v:''};});
+  // Menu fijo o a elegir es la diferencia que se siente en la mesa, y es dato
+  // de la hoja (Catering_Tiers.Model), no una frase escrita aqui.
+  const md=String((cat.cateringModel||{})[plan]||'');
+  return {trae:trae, sube:sube, sigNombre:sig?nombrePlan(sig):'',
+          titulo:cruza?'up_full':'up_title', nota:md?TX('ct_model_'+md):''};
+}
+function contenido(c){
+  return (c.fuente==='catering')?contenidoCatering():contenidoFeatures(c);
+}
+
+// El minimo de invitados del plan sale de la hoja (Catering_Tiers.Min_Guests).
+// No se esconde el plan que no alcanza: se dice desde cuantos invitados entra,
+// que es la palanca de venta mas limpia que hay. Un numero de invitados no es
+// un precio. Si lo eligen igual, la banda de reglas del cotizador lo dice con
+// sus palabras — esta pantalla no bloquea nada por su cuenta.
+function notaTope(campo,valor){
+  if(campo!=='cateringPlan')return '';
+  const min=parseInt(((M.MOTOR.catalog.cateringMin)||{})[valor],10)||0;
+  const g=parseInt(val('numGuests'),10)||0;
+  if(!min||!g||g>=min)return '';
+  return '<small>'+esc(TX('ct_min_note').replace(/\{min\}/g,String(min)))+'</small>';
+}
+
+// Los pasos. El de abajo no se dibuja hasta que el de arriba tiene valor: las
+// opciones del plan las llena el handler del cotizador al elegir la linea, asi
+// que antes de eso no existen. Preguntar por algo que todavia no tiene
+// respuestas posibles es como se pierde a una familia en una pantalla.
+function filaPasos(n,c){
+  let h='';
+  for(let i=0;i<c.pasos.length;i++){
+    const p=c.pasos[i];
+    const sel=MD.getElementById(p.campo);
+    if(!sel)break;
+    const actual=String(sel.value||'').toLowerCase();
+    const todas=Array.from(sel.options).filter(function(o){return o.value&&o.value!=='na';});
+    // El motor ya decidio cuales no aplican para este dia: `updateVenueOptions`
+    // deshabilita los que estan por debajo del piso del dia — un sabado va
+    // desde Prestige. No se dibujan: un boton apagado delante del cliente solo
+    // invita a preguntar por que no, y escribir el valor igual se lo saltaba.
+    const ops=todas.filter(function(o){return !o.disabled;});
+    const ocultos=todas.length-ops.length;
+    if(p.rot)h+='<div class="ct-step">'+esc(TX(p.rot))+'</div>';
+    h+='<div class="ct-tiers">';
+    ops.forEach(function(o){
+      h+='<button class="ct-t'+(o.value.toLowerCase()===actual?' on':'')+'"'+
+         (sel.disabled?' disabled':'')+
+         ' onclick="elegirOpcion('+n+','+i+',\''+esc(o.value)+'\')">'+
+         '<span>'+esc(nombreOpcion(p.campo,o))+'</span>'+
+         notaTope(p.campo,o.value)+'</button>';
+    });
+    h+='</div>';
+    if(ocultos>0)h+='<div class="ct-day">'+esc(TX('ct_day_note').replace(/\{day\}/g,dow()))+'</div>';
+    if(!actual){
+      if(i+1<c.pasos.length)h+='<div class="ct-none">'+esc(TX('ct_line_pick'))+'</div>';
+      break;
+    }
+  }
+  return h;
+}
+
+function item(t){
+  return '<li>'+esc(t.n)+(t.v?' <span>'+esc(t.v)+'</span>':'')+'</li>';
+}
+
+function categoria(n){
+  const c=CATS[n];
+  if(!MD.getElementById(c.pasos[0].campo))
+    return '<div class="cli-soon">'+esc(TX('soon'))+'</div>';
+  const bt=filaPasos(n,c);
+  const d=contenido(c);
 
   let col='<div class="ct-cols"><div><div class="ct-h">'+esc(TX('inc_title'))+'</div>';
-  col+=trae.length?('<ul class="ct-l">'+trae.map(function(f){
-        const t=texto(f);
-        return '<li>'+esc(t.n)+(t.v?' <span>'+esc(t.v)+'</span>':'')+'</li>';}).join('')+'</ul>')
+  col+=d.trae.length?('<ul class="ct-l">'+d.trae.map(item).join('')+'</ul>')
       :('<div class="ct-none">'+esc(TX('ct_pick'))+'</div>');
+  if(d.trae.length&&d.nota)col+='<div class="ct-model">'+esc(d.nota)+'</div>';
   col+='</div><div>';
-  if(sube.length){
-    const eo=opciones.find(function(o){return o.value.toLowerCase()===sig;});
-    const et=eo?nombreTier(eo):'';
-    col+='<div class="ct-h">'+esc(TX('up_title').replace(/\{tier\}/g,String(et||cap(sig)).trim()))+'</div>'+
-         '<ul class="ct-l ct-up">'+sube.map(function(f){
-            const t=texto(f);
-            return '<li>'+esc(t.n)+(t.v?' <span>'+esc(t.v)+'</span>':'')+'</li>';}).join('')+'</ul>';
-  }
+  if(d.sube.length)
+    col+='<div class="ct-h">'+esc(TX(d.titulo||'up_title')
+           .replace(/\{tier\}/g,d.sigNombre))+'</div>'+
+         '<ul class="ct-l ct-up">'+d.sube.map(item).join('')+'</ul>';
   col+='</div></div>';
 
   const q=preguntaDe(c.chip);
@@ -659,10 +784,12 @@ function categoria(n){
 }
 
 // Elegir escribe en el campo del cotizador y llama a SU handler: ahi vive que
-// elegir salon cambia las opciones de comida, y que una sede externa lo apaga.
-function elegirTier(n,v){
-  const c=CATS[n];
-  set(c.campo,v,c.handler);
+// elegir salon cambia las opciones de comida, que elegir linea rearma los
+// planes, y que una sede externa lo apaga. Al cambiar el paso de arriba, el de
+// abajo queda vacio — lo deja asi el handler del cotizador, no esta pantalla.
+function elegirOpcion(n,i,v){
+  const p=CATS[n].pasos[i];
+  set(p.campo,v,p.handler);
   if(typeof M.calcTotal==='function')M.calcTotal();
   render();
 }
