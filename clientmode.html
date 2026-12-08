@@ -57,6 +57,29 @@ body{background:var(--black);color:var(--white);overflow:hidden;
      font-family:inherit;text-transform:uppercase}
 .cli-cta[disabled]{background:#333;color:#666;cursor:default}
 .cli-soon{font-size:22px;color:#6A6A6A;padding:60px 0}
+/* ── Ventana 2 · El paquete ─────────────────────────────────────────────── */
+.pk-wrap{display:grid;grid-template-columns:repeat(auto-fit,minmax(430px,1fr));
+     gap:28px;max-width:1700px}
+.pk{border:1px solid var(--field-line);background:var(--field);padding:28px 30px 26px;
+     display:flex;flex-direction:column;gap:18px}
+.pk.on{border-color:var(--gold);background:#17130A}
+.pk-n{font-size:28px;font-weight:300;letter-spacing:1px}
+.pk-t{font-size:19px;color:var(--gold-light);font-style:italic;line-height:1.4;margin-top:-10px}
+.pk-l{display:flex;flex-direction:column;gap:14px;flex:1 1 auto}
+.pk-r{display:flex;gap:16px;align-items:baseline}
+.pk-c{font-size:16px;letter-spacing:2px;color:var(--muted);text-transform:uppercase;
+     min-width:150px;flex:0 0 auto;padding-top:3px}
+.pk-v{font-size:20px;line-height:1.45;color:#E4E4E4}
+.pk-v span{display:block}
+.pk-v span+span{margin-top:5px;color:#B4B4B4}
+.pk-r.no .pk-v{color:#5F5F5F;font-style:italic}
+.pk-b{height:64px;font-size:19px;letter-spacing:3px;background:var(--gold);
+     color:var(--black);border:none;cursor:pointer;font-family:inherit;text-transform:uppercase}
+.pk.on .pk-b{background:transparent;color:var(--gold);border:1px solid var(--gold)}
+.pk-own{border-style:dashed}
+.pk-own .pk-b{background:transparent;color:var(--gold-light);border:1px solid var(--field-line)}
+.pk-none{font-size:22px;color:#6A6A6A;padding:30px 0 40px}
+
 .cli-boot{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
      flex-direction:column;gap:18px;background:var(--black);z-index:10}
 .cli-boot .m{font-size:22px;letter-spacing:5px;color:var(--gold);font-weight:300}
@@ -213,13 +236,16 @@ function portada(){
 
 function render(){
   const cuerpo=(CLI_WIN===1)?portada()
+    :(CLI_WIN===2)?paquete()
     :'<div class="cli-soon">'+esc(TX('soon'))+'</div>';
   document.getElementById('cli').innerHTML=
     cabecera()+nav()+
     '<div class="cli-body">'+cuerpo+'</div>'+
     '<div class="cli-warn">'+esc(CLI_WARN)+'</div>'+
-    '<div class="cli-foot"><div class="cli-read" id="read"></div>'+
-    '<button class="cli-cta" id="cta" onclick="next()"></button></div>';
+    (CLI_WIN===1
+      ? '<div class="cli-foot"><div class="cli-read" id="read"></div>'+
+        '<button class="cli-cta" id="cta" onclick="next()"></button></div>'
+      : '');
   foot();
 }
 
@@ -234,43 +260,182 @@ function foot(){
   r.textContent=f.length?TX('missing').replace(/\{list\}/g,f.join(', ')):readBack();
 }
 
+
+// ── Ventana 2 · El paquete ────────────────────────────────────────────────
+// La entrada de venta. El paquete tiene que ser el nombre de lo que ella acaba
+// de ver en la presentacion, no un producto en un estante.
+//
+// Las campanas NO se muestran. Una campana ES su porcentaje; sin el numero la
+// tarjeta no comunica nada, y con el numero rompe la regla de no mostrar
+// cifras. Es palanca de viva voz: el motor aplica sola la que mas paga y el
+// cliente la ve como ahorro en la propuesta. `packagesForEvent()` del cotizador
+// ya las excluye, junto con los inactivos y los de otra sede.
+const DIVS=[['Venue','w3_venue'],['Catering','w4_catering'],['Decor','w5_decor'],
+            ['Entertainment','w6_entertainment'],['Photo','w7_photo']];
+
+// La composicion en palabras sale de Package_Includes, la misma frase que ya
+// lee el cliente en su documento. Photo es el unico que no es un nivel plano:
+// se abre en Coverage, Video y Photo Shoot por Package_Levels.
+function frases(div,valor){
+  const cat=(M&&M.MOTOR)?M.MOTOR.catalog:{};
+  const PI=cat.packageIncludes||{}, PL=cat.packageLevels||{};
+  const v=String(valor||'').trim();
+  if(!v)return [];
+  const uno=function(tier){
+    const e=PI[div+'|'+tier];
+    if(!e)return '';
+    return String((CLI_LANG==='es'&&e.taglineEs)?e.taglineEs:(e.tagline||''));
+  };
+  if(div!=='Photo'){
+    const d=uno(v)||uno(v.charAt(0).toUpperCase()+v.slice(1));
+    return d?[d]:[];
+  }
+  const subs=PL['Photo|'+v]||PL['Photo|'+v.charAt(0).toUpperCase()+v.slice(1)]||[];
+  const orden=['Coverage','Video','Photo Shoot'];
+  const out=[];
+  orden.forEach(function(sub){
+    subs.forEach(function(x){
+      if(String(x.sub).trim()!==sub)return;
+      const t=uno(sub+' '+x.value);
+      if(t&&out.indexOf(t)===-1)out.push(t);
+    });
+  });
+  return out;
+}
+
+function pkAplicado(){
+  const fp=st().fullPackage;
+  return (fp&&fp!=='na')?String(fp):'';
+}
+
+function tarjeta(p){
+  const lbl=(typeof M.packageLabelFor==='function')?M.packageLabelFor(p):{name:p['Name'],tagline:p['Tagline']};
+  const id=String(p['Package_ID']||'');
+  const on=(pkAplicado()===id);
+  let filas='';
+  DIVS.forEach(function(d){
+    const fs=frases(d[0],p[d[0]]);
+    filas+='<div class="pk-r'+(fs.length?'':' no')+'"><div class="pk-c">'+esc(TX(d[1]))+'</div>'+
+           '<div class="pk-v">'+(fs.length
+              ? fs.map(function(x){return '<span>'+esc(x)+'</span>';}).join('')
+              : '<span>'+esc(TX('not_included'))+'</span>')+'</div></div>';
+  });
+  return '<div class="pk'+(on?' on':'')+'">'+
+    '<div class="pk-n">'+esc(lbl.name||p['Name']||'')+'</div>'+
+    '<div class="pk-t">'+esc((CLI_LANG==='es'&&lbl.taglineEs)?lbl.taglineEs:(lbl.tagline||p['Tagline']||''))+'</div>'+
+    '<div class="pk-l">'+filas+'</div>'+
+    '<button class="pk-b" onclick="elegir(\''+esc(id)+'\')">'+
+      esc(on?TX('pk_chosen'):TX('pk_choose'))+'</button></div>';
+}
+
+function paquete(){
+  const list=(typeof M.packagesForEvent==='function')?M.packagesForEvent():[];
+  let h='<div class="cli-h">'+esc(TX('w2_title'))+'</div>'+
+        '<div class="cli-sub">'+esc(TX('w2_sub'))+'</div>';
+  if(!list.length)h+='<div class="pk-none">'+esc(TX('pk_none'))+'</div>';
+  h+='<div class="pk-wrap">'+list.map(tarjeta).join('')+
+     // El camino a medida se queda aqui dentro. Salir a modo interno delante
+     // de ella pondria el Override y el total en la pantalla de 32".
+     '<div class="pk pk-own"><div class="pk-n">'+esc(TX('pk_own'))+'</div>'+
+     '<div class="pk-t">'+esc(TX('pk_own_t'))+'</div><div class="pk-l"></div>'+
+     '<button class="pk-b" onclick="aMedida()">'+esc(TX('pk_own_cta'))+'</button></div>'+
+     '</div>';
+  return h;
+}
+
+// Aplicar es del motor, no de esta pantalla: llena los mismos campos que
+// llenaria el vendedor a mano.
+function elegir(id){
+  if(typeof M.applyPackage==='function')M.applyPackage(id);
+  if(typeof M.calcTotal==='function')M.calcTotal();
+  CLI_WIN=3; render();
+}
+function aMedida(){
+  if(typeof M.goByCategory==='function')M.goByCategory();
+  else st().fullPackage='na';
+  CLI_WIN=3; render();
+}
+
 function idioma(l){CLI_LANG=(l==='en')?'en':'es';render();}
 function next(){if(faltan().length)return;CLI_WARN='';CLI_WIN=Math.min(WINS.length,CLI_WIN+1);render();}
 function go(n){CLI_WIN=Math.max(1,Math.min(WINS.length,n));render();}
 
 // ── Arranque ──────────────────────────────────────────────────────────────
 // Se espera a que el cotizador termine de cargar sus catalogos. Si no llega,
-// se dice que revisar: en una reunion, una pantalla en blanco sin explicacion
-// es peor que un error.
-function boot(msg){const e=document.getElementById('bootMsg');if(e)e.textContent=msg;}
+// hay que decir CUAL de las tres cosas fallo: en una reunion, una pantalla en
+// blanco sin explicacion es peor que un error, y un mensaje que no distingue
+// manda a revisar lo que no es.
+//
+// Estos textos NO salen de UI_Text a proposito: son errores que ocurren ANTES
+// de que exista el catalogo, asi que no hay de donde leerlos. Son para James,
+// no para el cliente.
+const DIAG={
+  buscando:'Cargando\u2026',
+  no_llego:'No se encontro el cotizador en '+MOTOR_SRC+'. Suba el archivo con '+
+           'ese nombre, en esta misma carpeta.',
+  sin_puerta:'El '+MOTOR_SRC+' que esta publicado es una version ANTERIOR, sin la '+
+             'puerta MOTOR. Suba el cotizador v94 o posterior como index.html. '+
+             'Esta pantalla no funciona con builds viejos.',
+  cargando:'Cargando los catalogos\u2026',
+  vacios:'El cotizador abrio pero los catalogos llegaron VACIOS. Es el Apps '+
+         'Script: revise que responda y que el despliegue este vigente. No se '+
+         'puede cotizar sin catalogo.',
+  lento:'Los catalogos no terminaron de llegar. Revise el Apps Script.'
+};
+function boot(k){
+  const e=document.getElementById('bootMsg');
+  if(e)e.textContent=DIAG[k]||k;
+}
+
 (function(){
   const fr=document.getElementById('motor');
-  let fallo=false;
-  fr.addEventListener('error',function(){fallo=true;});
-  boot('Cargando…');
+  let httpFallo=false, fase='buscando';
+  fr.addEventListener('error',function(){httpFallo=true;});
+  boot('buscando');
   fr.src=MOTOR_SRC;
+
   let n=0;
   const t=setInterval(function(){
     n++;
-    try{
-      const w=fr.contentWindow, d=fr.contentDocument;
-      if(w&&d&&w.MOTOR&&w.MOTOR.listo&&typeof w.calcTotal==='function'){
+    let w=null,d=null;
+    try{ w=fr.contentWindow; d=fr.contentDocument; }
+    catch(e){
+      clearInterval(t);
+      boot('Los dos archivos tienen que estar en la misma carpeta del mismo sitio.');
+      return;
+    }
+    if(d&&d.readyState==='complete'){
+      // Se clasifica la falla en vez de suponerla.
+      // `loadCatalogs()` atrapa los errores de red y devuelve listas vacias,
+      // asi que `listo` puede ser true con el catalogo en blanco. Sin esta
+      // comprobacion la pantalla abriria sin tipos de evento ni paquetes, que
+      // delante de un cliente es peor que un error.
+      const cat=(w.MOTOR&&w.MOTOR.catalog)||{};
+      const vacio=Object.keys(cat.service||{}).length===0;
+      if(typeof w.calcTotal!=='function')      fase='no_llego';
+      else if(!w.MOTOR)                        fase='sin_puerta';
+      // Se separa "todavia cargando" de "cargo vacio": lo primero merece
+      // espera, lo segundo no — ya fallo y hacer esperar 40 segundos delante
+      // de un cliente no lo arregla.
+      else if(!w.MOTOR.listo)                  fase='cargando';
+      else if(vacio)                           fase='vacios';
+      else{
         clearInterval(t);
         M=w; MD=d;
         document.getElementById('boot').style.display='none';
         render();
         return;
       }
-    }catch(e){
-      clearInterval(t);
-      boot('No se pudo abrir el cotizador desde esta pagina. Los dos archivos '+
-           'tienen que estar en la misma carpeta del mismo sitio.');
-      return;
     }
-    if(n>160||fallo){
+    // Una version vieja o un archivo que no existe se sabe de inmediato: no
+    // tiene sentido hacer esperar 40 segundos para decirlo.
+    if((fase==='sin_puerta'||fase==='no_llego'||fase==='vacios')&&n>8){
+      clearInterval(t); boot(fase); return;
+    }
+    if(fase==='cargando'&&n===24)boot('cargando');
+    if(n>160||httpFallo){
       clearInterval(t);
-      boot('El cotizador no termino de cargar. Revise que '+MOTOR_SRC+
-           ' este en esta misma carpeta y que el Apps Script responda.');
+      boot(httpFallo?'no_llego':(fase==='cargando'?'lento':fase));
     }
   },250);
 })();
