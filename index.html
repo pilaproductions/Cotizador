@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cardona Hall — Quotation System v97</title>
+<title>Cardona Hall — Quotation System v99</title>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600;700&family=Montserrat:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{--gold:#C9A84C;--gold-light:#E8D5A3;--gold-pale:#FDF8EE;--gold-border:#D4B86A;--black:#0A0A0A;--dark:#1A1A1A;--dark2:#242424;--gray:#5A5A5A;--gray-light:#F5F5F5;--white:#FFFFFF;--red:#8B2020;--red-light:#FDECEA;--green:#1E5C2E;--green-light:#EAF4ED;--blue:#1A3A6B;--orange:#B85C00;--orange-light:#FFF3E0;}
@@ -213,7 +213,7 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
 
 <div class="page">
 <div class="header">
-  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v97</span></div></div>
+  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v99</span></div></div>
   <div class="header-right">
     <div class="cot-box" id="cotNumber">COT-—</div>
     <div class="cot-meta">Created: <span id="createdDate">—</span> &nbsp;·&nbsp; Status: <span class="status-pill" id="statusPill">NEW</span></div>
@@ -602,7 +602,7 @@ const catalog={
   cateringPPX:{},    // tierKey -> price/person
   // rebuilt price structures (same shape the old constants had)
   VENUE:{}, HONOR:{}, DINING:{}, CP:{}, EXTRAS:{}, SOUND:{}, ENT:{}, PHOTO:{},
-  GUEST_TABLES:{}, guestRanges:[], ui:{}
+  GUEST_TABLES:{}, guestRanges:[], ui:{}, sequence:[]
 };
 
 async function loadCatalogs(){
@@ -614,12 +614,17 @@ async function loadCatalogs(){
       return Array.isArray(d)?d:[];
     }catch(e){return [];}
   };
-  const [svc,rules,addons,catTiers,pkgInc,pkgs,pkgLvl,pkgFeat,catQty,catRng,catCfg,colors,pkgLabels,uiText]=await Promise.all([
+  const [svc,rules,addons,catTiers,pkgInc,pkgs,pkgLvl,pkgFeat,catQty,catRng,catCfg,colors,pkgLabels,uiText,seqRows]=await Promise.all([
     get('Service_Catalog'), get('Business_Rules'), get('Addon_Catalog'), get('Catering_Tiers'), get('Package_Includes'),
     get('Packages'), get('Package_Levels'), get('Package_Features'),
     get('Catering_Quantities'), get('Catering_Ranges'), get('Catering_Config'),
-    get('Color_Catalog'), get('Package_Labels'), get('UI_Text')
+    get('Color_Catalog'), get('Package_Labels'), get('UI_Text'), get('Sequence')
   ]);
+  // La secuencia de momentos. El cotizador no la usa para cotizar; la lee para
+  // que la pantalla de la reunion pueda mostrar la pregunta de cada categoria,
+  // que vive en la columna Ask de esa hoja. Si no llega, la pregunta no se
+  // muestra y nada mas se rompe.
+  catalog.sequence=Array.isArray(seqRows)?seqRows:[];
   // UI_Text: los textos de cara al cliente, en ES y EN. El modo cliente no
   // lleva una sola palabra escrita aqui.
   catalog.ui={};
@@ -655,6 +660,9 @@ async function loadCatalogs(){
     const k=r['Division']+'|'+(r['Subdivision']||'-')+'|'+r['Tier'];
     (catalog.packageFeatures[k]=catalog.packageFeatures[k]||[]).push({
       feature:r['Feature']||'', value:r['Value']||'', included:isOn(r['Included']),
+      // La hoja ya trae las dos columnas en espanol. El modo interno sigue
+      // leyendo las de ingles; la pantalla de la reunion usa estas.
+      featureEs:r['Feature_ES']||'', valueEs:r['Value_ES']||'',
       show:isOn(r['Show_In_Quote']), adjustable:isOn(r['Adjustable']), sort:num(r['Sort'])||0
     });
   });
