@@ -25,7 +25,24 @@ body{background:var(--black);color:var(--white);overflow:hidden;
      font-family:'Helvetica Neue',Helvetica,Arial,sans-serif}
 /* El cotizador: cargado, corriendo, y sin dibujarse en ningun momento. */
 #motor{position:absolute;width:0;height:0;border:0;visibility:hidden}
-#cli{position:fixed;inset:0;display:flex;flex-direction:column;overflow:hidden}
+/* ── Para quien es la pantalla ────────────────────────────────────────────
+   Las medidas de abajo estan calculadas para la Cozyla de 32" leida a 1.2 m.
+   Una tablet se lee a 40 cm y un telefono a 30, asi que necesitan menos.
+   El CSS no puede distinguir una pantalla de 32" de una laptop si las dos
+   reportan 1920 de ancho — para el navegador son identicas. Por eso el tamano
+   NO se adivina: lo dice la URL.
+   Se parametriza por USO y no por escala a proposito. Hoy solo mueve medidas,
+   pero manana ahi cuelgan las diferencias de verdad: en `tablet`, las ayudas
+   para un vendedor que no se sabe el catalogo; en `cliente`, lo que tiene que
+   desaparecer porque no hay nadie para explicarlo. Una escala suelta habria
+   que rehacerla; esto se le agregan ramas. */
+#cli{position:fixed;inset:0;display:flex;flex-direction:column;overflow:hidden;
+     zoom:var(--k,1)}
+#cli.uso-tablet{--k:0.70}
+#cli.uso-cliente{--k:0.58}
+/* Esto si es fisico y el navegador si lo sabe: en una pantalla angosta dos
+   columnas no caben, venga de donde venga. Va aparte del uso. */
+
 .cli-top{display:flex;align-items:center;justify-content:space-between;
      padding:18px 40px;border-bottom:1px solid var(--line);flex:0 0 auto}
 .cli-mark{font-size:22px;letter-spacing:5px;color:var(--gold);font-weight:300}
@@ -47,8 +64,22 @@ body{background:var(--black);color:var(--white);overflow:hidden;
 .cli-f input,.cli-f select{font-size:24px;padding:18px 20px;background:var(--field);
      border:1px solid var(--field-line);color:var(--white);width:100%;font-family:inherit}
 .cli-f input:focus,.cli-f select:focus{outline:none;border-color:var(--gold)}
-.cli-note{font-size:18px;color:var(--gold)}
+.cli-note{font-size:18px;color:var(--gold);min-height:22px}
+.cli-note.cli-bad{color:#E8A0A0}
+.cli-note.cli-soft{color:#6A6A6A}
+/* La barra superior es el camino de regreso: lo ya recorrido se puede tocar. */
+#cli .cli-nav div.ir{cursor:pointer}
+#cli .cli-nav div.ir:hover{color:var(--gold-light)}
+.cli-back{height:64px;padding:0 34px;font-size:19px;letter-spacing:2px;background:none;
+     color:var(--muted);border:1px solid var(--field-line);cursor:pointer;
+     font-family:inherit;text-transform:uppercase}
+.cli-back:hover{color:var(--gold);border-color:var(--gold)}
 .cli-warn{font-size:20px;color:#E8A0A0;min-height:26px;padding:0 40px 10px}
+/* Las reglas del salon no son un error del sistema: son parte de lo que se
+   vende. Por eso van en dorado y no en rojo. */
+.cli-rules{margin:0 40px 14px;border-left:3px solid var(--gold);padding:10px 0 10px 18px}
+.cli-rules div{font-size:20px;color:var(--gold-light);line-height:1.4}
+.cli-rules div+div{margin-top:6px}
 .cli-foot{flex:0 0 auto;padding:28px 40px;border-top:1px solid var(--line);
      display:flex;align-items:center;justify-content:space-between;gap:32px}
 .cli-read{font-size:22px;color:#C8C8C8;line-height:1.5;max-width:60%}
@@ -84,6 +115,19 @@ body{background:var(--black);color:var(--white);overflow:hidden;
      flex-direction:column;gap:18px;background:var(--black);z-index:10}
 .cli-boot .m{font-size:22px;letter-spacing:5px;color:var(--gold);font-weight:300}
 .cli-boot .s{font-size:18px;color:var(--muted);max-width:620px;text-align:center;line-height:1.6}
+/* Esto si es fisico y el navegador si lo sabe: en una pantalla angosta dos
+   columnas no caben, venga de donde venga el parametro de uso. Va al final de
+   la hoja y con `#cli` delante para ganarle a las reglas de arriba. */
+@media (max-width:900px){
+  #cli .cli-grid{grid-template-columns:1fr}
+  #cli .pk-wrap{grid-template-columns:1fr}
+  #cli .cli-foot{flex-direction:column;align-items:stretch;gap:16px}
+  #cli .cli-read{max-width:100%}
+  #cli .cli-body{padding:32px 24px}
+  #cli .cli-top,#cli .cli-nav,#cli .cli-warn,#cli .cli-foot{padding-left:24px;padding-right:24px}
+  #cli .cli-nav{overflow-x:auto}
+  #cli .pk-c{min-width:0;flex:0 0 40%}
+}
 </style>
 </head>
 <body>
@@ -99,6 +143,13 @@ body{background:var(--black);color:var(--white);overflow:hidden;
 // ══════════════════════════════════════════════════════════════════════════
 const QS=new URLSearchParams(location.search);
 const MOTOR_SRC=QS.get('motor')||'index.html';
+// cozyla (por defecto) | tablet | cliente. Un valor que no sea ninguno de los
+// tres cae a cozyla: antes el tamano de siempre que una pantalla rara.
+const USOS=['cozyla','tablet','cliente'];
+const USO=(function(){
+  const v=String(QS.get('uso')||'').trim().toLowerCase();
+  return USOS.indexOf(v)>-1?v:'cozyla';
+})();
 let M=null, MD=null;                 // ventana y documento del cotizador
 let CLI_LANG='es', CLI_WIN=1, CLI_WARN='';
 
@@ -123,6 +174,35 @@ function esc(x){return String(x==null?'':x)
 // Esta pantalla no calcula nada. Escribe en el mismo campo que usa el modo
 // interno y llama al mismo handler; el motor es uno solo.
 function val(id){const e=MD.getElementById(id);return e?String(e.value||''):'';}
+
+// El telefono pasa por la misma funcion del cotizador: solo digitos, tope de
+// diez, y el formato (000) 000-0000. Sin esto se podian escribir numeros de
+// cualquier largo, que despues rompen el boton de WhatsApp de la propuesta.
+function setTel(el){
+  const d=MD.getElementById('phone');
+  if(!d)return;
+  d.value=el.value;
+  if(typeof M.formatPhone==='function')M.formatPhone(d);
+  el.value=d.value;
+  foot();
+}
+
+// Los topes de invitados salen de Business_Rules, grupo `guest_cap`, igual que
+// en el modo interno. No se escriben aqui.
+function tope(){
+  const f=(typeof M.guestCap==='function')?M.guestCap():{};
+  return {min:parseInt(f.min,10)||0,max:parseInt(f.max,10)||0};
+}
+function invitadosOk(){
+  const v=parseInt(val('numGuests'),10);
+  return (typeof M.guestsInRange==='function')?M.guestsInRange(v):(v>0);
+}
+// La edad desde la que un nino cuenta como invitado tambien es una regla.
+function notaNinos(){
+  const g=(M.MOTOR.catalog.businessRules||{})['extra_person']||{};
+  const e=parseInt(g['child_free_under'],10);
+  return e?TX('children_note').replace(/\{age\}/g,String(e)):'';
+}
 function set(id,v,handler){
   const e=MD.getElementById(id);
   if(!e)return;
@@ -163,13 +243,44 @@ function setDate(iso){
 // Los datos sin los que no se avanza. El que falta se nombra: un boton apagado
 // sin decir por que es una pantalla discutiendo con el vendedor delante del
 // cliente.
+// ── Validacion: esta pantalla no valida NADA por su cuenta ────────────────
+// Toda regla vive en el cotizador y ya esta probada ahi. Reimplementarla aqui
+// significa dos verdades que se separan al primer cambio, y huecos que solo
+// aparecen en una reunion. Lo unico que es de esta pantalla son las palabras.
+//
+// `missingRequiredIds` y `validateQuote` son las mismas dos funciones por las
+// que pasa el guardado del modo interno — `validateRequired` y `gateByRules`.
+const ETIQ={clientName:'f_name',phone:'f_phone',eventDate:'f_date',
+            numGuests:'f_guests',eventType:'f_type'};
 function faltan(){
-  const f=[];
-  if(!val('clientName').trim())f.push(TX('f_name'));
-  if(!val('eventType'))f.push(TX('f_type'));
-  if(!val('eventDate'))f.push(TX('f_date'));
-  if(!(parseInt(val('numGuests'),10)>0))f.push(TX('f_guests'));
+  const ids=(typeof M.missingRequiredIds==='function')?M.missingRequiredIds():[];
+  const f=ids.map(function(id){return TX(ETIQ[id]||id);});
+  // Vacio y fuera de rango son dos cosas distintas: `missingRequiredIds` ve lo
+  // primero, `validateQuote` lo segundo. Si hay numero pero no sirve, el campo
+  // tambien falta.
+  if(ids.indexOf('numGuests')===-1&&!invitadosOk())f.push(TX('f_guests'));
   return f;
+}
+
+// Las reglas del negocio: minimo de categorias, sabado con comida y sonido,
+// minimo de entretenimiento por dia, tope de invitados. Las devuelve el
+// cotizador con su grupo de regla; aqui solo se eligen las palabras, por
+// UI_Text grupo `rule`. Si falta la fila se muestra el texto del cotizador,
+// que esta en ingles — visible a proposito, para que se note que falta.
+function reglas(){
+  if(typeof M.validateQuote!=='function')return [];
+  let v;
+  try{ v=M.validateQuote(); }catch(e){ return []; }
+  return (v&&v.blocks?v.blocks:[]).map(function(b){
+    const t=TX('rule_'+String(b.key||''));
+    return (t.charAt(0)==='[')?String(b.msg||''):t;
+  });
+}
+
+// La fecha pasada tambien es del cotizador, no de aqui.
+function fechaPasada(){
+  const ds=val('eventDate');
+  return !!ds&&(typeof M.isPastDate==='function')&&M.isPastDate(ds);
 }
 
 // La lectura en voz alta. Es la primera pregunta de descubrimiento de la
@@ -195,7 +306,9 @@ function nav(){
   let h='<div class="cli-nav">';
   WINS.forEach(function(k,i){
     const n=i+1;
-    h+='<div class="'+(n===CLI_WIN?'on':(n<CLI_WIN?'done':''))+'">'+esc(TX(k))+'</div>';
+    const atras=(n<CLI_WIN);
+    h+='<div class="'+(n===CLI_WIN?'on':(atras?'done ir':''))+'"'+
+       (atras?(' onclick="ir('+n+')"'):'')+'>'+esc(TX(k))+'</div>';
   });
   return h+'</div>';
 }
@@ -210,31 +323,34 @@ function opciones(id){
 }
 
 function portada(){
-  const maxG=MD.getElementById('numGuests').getAttribute('max')||'';
-  const dia=dow();
-  const nota=dia?('<div class="cli-note">'+esc(dia)+'</div>'):'';
+  const t=tope(), dia=dow();
   function f(k,ctrl){return '<div class="cli-f"><label>'+esc(TX(k))+'</label>'+ctrl+'</div>';}
   return '<div class="cli-h">'+esc(TX('w1_title'))+'</div>'+
     '<div class="cli-sub">'+esc(TX('w1_sub'))+'</div>'+
     '<div class="cli-grid">'+
       f('f_name','<input type="text" value="'+esc(val('clientName'))+'" '+
         'oninput="set(\'clientName\',this.value);foot()">')+
-      f('f_phone','<input type="tel" value="'+esc(val('phone'))+'" '+
-        'oninput="set(\'phone\',this.value);foot()">')+
+      f('f_phone','<input type="tel" inputmode="tel" placeholder="(000) 000-0000" '+
+        'value="'+esc(val('phone'))+'" oninput="setTel(this)">')+
       f('f_type','<select onchange="set(\'eventType\',this.value,\'onEventTypeChange\');render()">'+
         opciones('eventType')+'</select>')+
       f('f_place','<select onchange="set(\'eventLocation\',this.value,\'onEventLocationChange\');render()">'+
         opciones('eventLocation')+'</select>')+
-      f('f_date','<input type="date" value="'+esc(isoDate())+'" onchange="setDate(this.value)">'+nota)+
-      f('f_guests','<input type="number" min="1" '+(maxG?('max="'+esc(maxG)+'" '):'')+
-        'value="'+esc(val('numGuests'))+'" '+
-        'oninput="set(\'numGuests\',this.value,\'onGuestsChange\');render()">')+
-      f('f_children','<input type="number" min="0" value="'+esc(val('numChildren'))+'" '+
-        'oninput="set(\'numChildren\',this.value);foot()">')+
+      f('f_date','<input type="date" value="'+esc(isoDate())+'" onchange="setDate(this.value)">'+
+        '<div class="cli-note" id="notaDia">'+esc(dia)+'</div>')+
+      f('f_guests','<input type="number" inputmode="numeric" min="'+t.min+'" max="'+t.max+'" '+
+        'placeholder="'+t.min+'\u2013'+t.max+'" value="'+esc(val('numGuests'))+'" '+
+        'oninput="setInvitados(this.value)">'+
+        '<div class="cli-note" id="notaInv"></div>')+
+      f('f_children','<input type="number" inputmode="numeric" min="0" '+
+        'value="'+esc(val('numChildren'))+'" oninput="set(\'numChildren\',this.value);foot()">'+
+        '<div class="cli-note cli-soft">'+esc(notaNinos())+'</div>')+
     '</div>';
 }
 
 function render(){
+  const el0=document.getElementById('cli');
+  el0.className=(USO==='cozyla')?'':('uso-'+USO);
   const cuerpo=(CLI_WIN===1)?portada()
     :(CLI_WIN===2)?paquete()
     :'<div class="cli-soon">'+esc(TX('soon'))+'</div>';
@@ -242,16 +358,29 @@ function render(){
     cabecera()+nav()+
     '<div class="cli-body">'+cuerpo+'</div>'+
     '<div class="cli-warn">'+esc(CLI_WARN)+'</div>'+
+    bandaReglas()+
     (CLI_WIN===1
       ? '<div class="cli-foot"><div class="cli-read" id="read"></div>'+
         '<button class="cli-cta" id="cta" onclick="next()"></button></div>'
-      : '');
+      : '<div class="cli-foot"><button class="cli-back" onclick="ir('+(CLI_WIN-1)+')">'+
+        esc(TX('back'))+'</button><div class="cli-read"></div></div>');
   foot();
 }
 
 // El pie se refresca solo, sin volver a dibujar la pantalla: redibujar en cada
 // tecla le quita el foco al campo que el vendedor esta escribiendo.
 function foot(){
+  const nd=document.getElementById('notaDia');
+  if(nd)nd.textContent=dow();
+  // Tambien al volver de otra ventana: si el numero guardado quedo fuera de
+  // rango, el aviso tiene que estar ahi sin esperar a que alguien teclee.
+  const ni=document.getElementById('notaInv');
+  if(ni){
+    const t=tope(), v=val('numGuests').trim();
+    const mal=(v!=='')&&!invitadosOk();
+    ni.textContent=mal?TX('guests_range').replace(/\{min\}/g,t.min).replace(/\{max\}/g,t.max):'';
+    ni.className='cli-note'+(mal?' cli-bad':'');
+  }
   const r=document.getElementById('read'), b=document.getElementById('cta');
   if(!r||!b)return;
   const f=faltan();
@@ -356,9 +485,37 @@ function aMedida(){
   CLI_WIN=3; render();
 }
 
+function setInvitados(v){
+  set('numGuests',v,'onGuestsChange');
+  const n=document.getElementById('notaInv');
+  if(n){
+    const t=tope();
+    n.textContent=(String(v).trim()==='')?'':(invitadosOk()?''
+      :TX('guests_range').replace(/\{min\}/g,t.min).replace(/\{max\}/g,t.max));
+    n.className='cli-note'+(invitadosOk()?'':' cli-bad');
+  }
+  foot();
+}
+
+function bandaReglas(){
+  if(CLI_WIN<2)return '';
+  const r=reglas();
+  if(fechaPasada())r.unshift(TX('rule_past_date'));
+  if(!r.length)return '';
+  return '<div class="cli-rules">'+r.map(function(x){
+    return '<div>'+esc(x)+'</div>';}).join('')+'</div>';
+}
+
 function idioma(l){CLI_LANG=(l==='en')?'en':'es';render();}
 function next(){if(faltan().length)return;CLI_WARN='';CLI_WIN=Math.min(WINS.length,CLI_WIN+1);render();}
-function go(n){CLI_WIN=Math.max(1,Math.min(WINS.length,n));render();}
+// Solo hacia atras, o a una ventana ya recorrida. Avanzar se hace eligiendo,
+// no saltando: una ventana adelantada dejaria sin decidir la de atras.
+function ir(n){
+  if(n<1||n>CLI_WIN)return;
+  CLI_WARN='';
+  CLI_WIN=n;
+  render();
+}
 
 // ── Arranque ──────────────────────────────────────────────────────────────
 // Se espera a que el cotizador termine de cargar sus catalogos. Si no llega,
