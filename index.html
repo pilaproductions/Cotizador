@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cardona Hall — Quotation System v96</title>
+<title>Cardona Hall — Quotation System v97</title>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600;700&family=Montserrat:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{--gold:#C9A84C;--gold-light:#E8D5A3;--gold-pale:#FDF8EE;--gold-border:#D4B86A;--black:#0A0A0A;--dark:#1A1A1A;--dark2:#242424;--gray:#5A5A5A;--gray-light:#F5F5F5;--white:#FFFFFF;--red:#8B2020;--red-light:#FDECEA;--green:#1E5C2E;--green-light:#EAF4ED;--blue:#1A3A6B;--orange:#B85C00;--orange-light:#FFF3E0;}
@@ -213,7 +213,7 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
 
 <div class="page">
 <div class="header">
-  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v96</span></div></div>
+  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v97</span></div></div>
   <div class="header-right">
     <div class="cot-box" id="cotNumber">COT-—</div>
     <div class="cot-meta">Created: <span id="createdDate">—</span> &nbsp;·&nbsp; Status: <span class="status-pill" id="statusPill">NEW</span></div>
@@ -4270,6 +4270,36 @@ function addAddonRow(division){if(addonsLocked())return;markEdited();
   state.addons[division].push({id:'ax'+addonSeq,addonId:'',name:'',price:0,type:''});
   renderAddons(division);
 }
+// Agregar un add-on por su id, en un gesto.
+//
+// El modo interno trabaja en dos pasos: `addAddonRow` crea un renglon vacio y
+// despues el vendedor elige del desplegable, que dispara `onAddonSelect`. En
+// la pantalla del cliente el gesto es uno solo: ella toca Photobooth y entra.
+//
+// Esta funcion NO decide nada nuevo: llama a esas dos, en el mismo orden, asi
+// que el precio, la cuota de decoracion, el candado de una reserva y el
+// recalculo siguen viviendo donde ya estaban. Devuelve el id del renglon, o
+// cadena vacia si no se pudo.
+function addAddonById(division,addonId){
+  if(!division||!addonId)return '';
+  if(!state.addons[division])return '';
+  const antes=state.addons[division].length;
+  addAddonRow(division);
+  const lista=state.addons[division];
+  if(lista.length<=antes)return '';          // bloqueado por una reserva
+  const row=lista[lista.length-1];
+  onAddonSelect(division,row.id,String(addonId));
+  return row.id;
+}
+
+// El id del renglon que ya tiene ese add-on, si existe. Sirve para que la
+// pantalla del cliente sepa si tocar otra vez significa quitarlo.
+function addonRowFor(division,addonId){
+  const r=(state.addons[division]||[]).find(function(x){
+    return String(x.addonId)===String(addonId);});
+  return r?r.id:'';
+}
+
 function removeAddonRow(division,rowId){if(addonsLocked())return;markEdited();
   state.addons[division]=state.addons[division].filter(r=>r.id!==rowId);
   renderAddons(division);calcTotal();
