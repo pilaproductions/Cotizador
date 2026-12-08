@@ -101,6 +101,33 @@ body{background:var(--black);color:var(--white);overflow:hidden;
 .ct-step{font-size:17px;letter-spacing:2.4px;color:var(--muted);text-transform:uppercase;
      margin-bottom:14px}
 .ct-model{font-size:19px;color:var(--gold-light);margin-top:20px}
+.d-tabs{display:flex;gap:10px;flex-wrap:wrap;margin:0 0 32px}
+.d-tab{padding:12px 26px;background:transparent;color:#8A8A8A;cursor:pointer;
+     font-family:inherit;border:1px solid var(--field-line);
+     display:flex;flex-direction:column;align-items:center;gap:3px}
+.d-tab span{font-size:17px;letter-spacing:1.6px;text-transform:uppercase}
+.d-tab small{font-size:13px;letter-spacing:1px;color:var(--gold-light)}
+.d-tab.on{border-color:var(--gold);color:#E8E8E8}
+.d-quota{font-size:19px;color:var(--gold-light);margin-top:30px;
+     border-left:2px solid var(--gold);padding-left:16px}
+.d-all{font-size:18px;color:var(--gold-light);cursor:pointer;
+     border:1px solid var(--field-line);padding:13px 26px;display:inline-block}
+.d-acc{display:flex;align-items:center;gap:28px;flex-wrap:wrap;margin-top:24px}
+/* La decoracion es la ventana mas cargada: cuatro partes, su nivel, su estilo
+   y hasta doce lineas de incluidos. Se aprieta solo aqui. */
+.d-win .cli-h{margin-bottom:2px}
+.d-win .ct-q{margin-bottom:22px}
+.d-win .ct-step{margin-bottom:9px}
+.d-win .ct-tiers{gap:12px;margin-bottom:20px}
+.d-win .ct-t{min-height:62px;min-width:200px;padding:10px 26px;font-size:20px}
+.d-win .d-tabs{margin-bottom:22px}
+.d-win .ct-cols{grid-template-columns:minmax(0,2.1fr) minmax(0,1fr);gap:40px}
+.d-win .ct-cols > div:first-child .ct-l{column-count:2;column-gap:44px}
+.d-win .ct-l li{font-size:19px;padding:4px 0 4px 30px;break-inside:avoid}
+.d-win .d-quota{margin-top:22px}
+.d-win .d-none{margin-top:0}
+.d-none{font-size:17px;color:#6A6A6A;margin-top:24px;cursor:pointer;
+     text-decoration:underline;text-underline-offset:4px;display:inline-block}
 .ct-t.on{background:var(--gold);color:var(--black);border-color:var(--gold);font-weight:600}
 .ct-t[disabled]{opacity:.35;cursor:default}
 .ct-cols{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);
@@ -193,7 +220,7 @@ const USO=(function(){
   return 'cozyla';
 })();
 let M=null, MD=null;                 // ventana y documento del cotizador
-let CLI_LANG='es', CLI_WIN=1, CLI_WARN='';
+let CLI_LANG='es', CLI_WIN=1, CLI_WARN='', CLI_SUB=0;
 
 const WINS=['w1_portada','w2_paquete','w3_venue','w4_catering','w5_decor',
             'w6_entertainment','w7_photo','w8_entregar'];
@@ -395,6 +422,7 @@ function render(){
   el0.className=(USO==='cozyla')?'':('uso-'+USO);
   const cuerpo=(CLI_WIN===1)?portada()
     :(CLI_WIN===2)?paquete()
+    :(CLI_WIN===5)?decoracion()
     :CATS[CLI_WIN]?categoria(CLI_WIN)
     :'<div class="cli-soon">'+esc(TX('soon'))+'</div>';
   document.getElementById('cli').innerHTML=
@@ -407,7 +435,7 @@ function render(){
         '<button class="cli-cta" id="cta" onclick="next()"></button></div>'
       : '<div class="cli-foot"><button class="cli-back" onclick="ir('+(CLI_WIN-1)+')">'+
         esc(TX('back'))+'</button><div class="cli-read"></div>'+
-        (CATS[CLI_WIN]?('<button class="cli-cta" onclick="seguir()">'+esc(TX('cta_next'))+'</button>'):'')+
+        ((CATS[CLI_WIN]||CLI_WIN===5)?('<button class="cli-cta" onclick="seguir()">'+esc(TX('cta_next'))+'</button>'):'')+
         '</div>');
   foot();
 }
@@ -573,7 +601,7 @@ async function empezarOtra(){
 // lista de incluidos de Package_Features, y al elegir se llama al handler del
 // cotizador — que es quien sabe que elegir salon cambia las opciones de comida.
 const CATS={
-  3:{chip:'venue',    titulo:'w3_venue',      fuente:'features', div:'Venue',
+  3:{chip:'venue',    titulo:'w3_venue',      fuente:'features', div:'Venue', sub:'',
      pasos:[{campo:'venueTier', handler:'onVenueTierChange'}]},
   // La comida es la primera con dos campos encadenados: el plan no existe
   // hasta que hay linea, y es el handler del cotizador el que lo llena. Esta
@@ -593,6 +621,12 @@ function cap(x){x=String(x||'');return x?x.charAt(0).toUpperCase()+x.slice(1):''
 // pantalla de 32" delante de la familia.
 function nombreOpcion(campo,o){
   const cat=(M&&M.MOTOR)?M.MOTOR.catalog:{};
+  // Flowers / Balloons / Others los nombra el motor en ingles. La traduccion
+  // es texto de cara al cliente, asi que sale de UI_Text, no de aqui.
+  if(campo==='decorHonorType'||campo==='decorCPType'){
+    const t=TX('st_'+String(o.value||'').toLowerCase());
+    if(t.charAt(0)!=='[')return t;
+  }
   const db=(campo==='cateringPlan')?((cat.cateringTierName||{})[o.value]||''):'';
   return String(db||o.textContent||'').split('—')[0]
          .replace(/\s*\([^)]*\)\s*$/,'').trim();
@@ -626,8 +660,11 @@ function preguntaDe(chip){
 }
 
 // Las caracteristicas de un tier, en el idioma de la pantalla.
-function rasgos(div,tier){
-  const k=div+'|-|'+cap(tier);
+// Package_Features se indexa Division|Subdivision|Tier. El salon no tiene
+// subdivisiones y entra con '-'; la decoracion tiene cuatro y entra con su
+// nombre. La misma funcion sirve para las dos.
+function rasgos(div,sub,tier){
+  const k=div+'|'+(sub||'-')+'|'+cap(tier);
   return ((M.MOTOR.catalog.packageFeatures||{})[k]||[]).filter(function(f){return f.show;});
 }
 function texto(f){
@@ -645,9 +682,9 @@ function texto(f){
 function contenidoFeatures(c){
   const campo=c.pasos[0].campo;
   const actual=String(val(campo)||'').toLowerCase();
-  const trae=rasgos(c.div,actual).filter(function(f){return f.included;});
-  const sig=TIER_ORDER[TIER_ORDER.indexOf(actual)+1];
-  const sube=sig?rasgos(c.div,sig).filter(function(f){
+  const trae=rasgos(c.div,c.sub,actual).filter(function(f){return f.included;});
+  const sig=actual?TIER_ORDER[TIER_ORDER.indexOf(actual)+1]:'';
+  const sube=sig?rasgos(c.div,c.sub,sig).filter(function(f){
     return f.included&&!trae.some(function(t){return t.feature===f.feature;});}):[];
   return {trae:trae.map(texto), sube:sube.map(texto), titulo:'up_title',
           sigNombre:sig?nombreDeValor(campo,sig):'', nota:''};
@@ -759,13 +796,9 @@ function item(t){
   return '<li>'+esc(t.n)+(t.v?' <span>'+esc(t.v)+'</span>':'')+'</li>';
 }
 
-function categoria(n){
-  const c=CATS[n];
-  if(!MD.getElementById(c.pasos[0].campo))
-    return '<div class="cli-soon">'+esc(TX('soon'))+'</div>';
-  const bt=filaPasos(n,c);
-  const d=contenido(c);
-
+// Las dos columnas: lo que trae y lo que suma el siguiente. Las usan igual la
+// ventana 3, la 4 y la 5 — una sola forma de leer en cualquier categoria.
+function columnas(d){
   let col='<div class="ct-cols"><div><div class="ct-h">'+esc(TX('inc_title'))+'</div>';
   col+=d.trae.length?('<ul class="ct-l">'+d.trae.map(item).join('')+'</ul>')
       :('<div class="ct-none">'+esc(TX('ct_pick'))+'</div>');
@@ -775,7 +808,17 @@ function categoria(n){
     col+='<div class="ct-h">'+esc(TX(d.titulo||'up_title')
            .replace(/\{tier\}/g,d.sigNombre))+'</div>'+
          '<ul class="ct-l ct-up">'+d.sube.map(item).join('')+'</ul>';
-  col+='</div></div>';
+  return col+'</div></div>';
+}
+
+function categoria(n){
+  const c=CATS[n];
+  if(!MD.getElementById(c.pasos[0].campo))
+    return '<div class="cli-soon">'+esc(TX('soon'))+'</div>';
+  const bt=filaPasos(n,c);
+  const d=contenido(c);
+
+  const col=columnas(d);
 
   const q=preguntaDe(c.chip);
   return (q?('<div class="ct-q">'+esc(q)+'</div>'):'')+
@@ -790,6 +833,173 @@ function categoria(n){
 function elegirOpcion(n,i,v){
   const p=CATS[n].pasos[i];
   set(p.campo,v,p.handler);
+  if(typeof M.calcTotal==='function')M.calcTotal();
+  render();
+}
+
+// ── Ventana 5 · La decoracion ─────────────────────────────────────────────
+// La unica categoria con cuatro subdivisiones. El motor ya las tiene todas
+// armadas, con sus handlers y su motor de cupo; esta pantalla no agrega una
+// sola regla, solo decide que se ve y en que orden.
+//
+// Dos decisiones distintas, y conviene no confundirlas:
+//   1. el NIVEL COMPLETO (`setDecorPlan`), que llena las cuatro de un toque
+//   2. el nivel de UNA parte, que rompe el plan y la deja a su propio nivel
+// La segunda es del motor: `releasePlan('decor')` lo hace solo. Aqui no se
+// toca `state.decorPlan`.
+//
+// El orden de las partes es el de la venta, no el de la hoja: se empieza por
+// lo que la familia va a fotografiar.
+const DECOR_SUBS=[
+  {campo:'decorHonorTier',  handler:'onDecorHonorTierChange', tipo:'decorHonorType',
+   sub:'Main Table',   rot:'d_main'},
+  {campo:'decorCPTier',     handler:'onDecorCPTierChange',    tipo:'decorCPType',
+   sub:'Centerpieces', rot:'d_cp'},
+  {campo:'decorDiningTier', handler:'onDecorSubChange',       tipo:'',
+   sub:'Dining Table', rot:'d_dining'},
+  {campo:'decorExtrasTier', handler:'onDecorSubChange',       tipo:'',
+   sub:'Add-Ons',      rot:'d_extras'}
+];
+
+// Una fila de botones a partir de un <select> del cotizador: las opciones son
+// las del motor y las que el motor deshabilito no se dibujan. Mismo criterio
+// que la ventana 3.
+function fila(campo,fn){
+  const sel=MD.getElementById(campo);
+  if(!sel)return '';
+  const actual=String(sel.value||'').toLowerCase();
+  const ops=Array.from(sel.options).filter(function(o){
+    return o.value&&o.value!=='na'&&!o.disabled;});
+  if(!ops.length)return '';
+  return '<div class="ct-tiers">'+ops.map(function(o){
+    return '<button class="ct-t'+(o.value.toLowerCase()===actual?' on':'')+'"'+
+      (sel.disabled?' disabled':'')+
+      ' onclick="'+fn+'(\''+esc(o.value)+'\')">'+
+      '<span>'+esc(nombreOpcion(campo,o))+'</span>'+
+      notaTope(campo,o.value)+'</button>';
+  }).join('')+'</div>';
+}
+
+// El nivel completo vive en la fila de botones del modo interno, pero NO se
+// dibuja aqui como una segunda fila igual a la de la subdivision: dos filas de
+// cuatro botones identicos delante de un cliente solo hacen preguntar cual es
+// cual. Se ofrece como atajo DESPUES de elegir, que es cuando tiene sentido:
+// se habla de la mesa principal, se decide el nivel ahi, y de un toque va a
+// las cuatro partes.
+function nivelDe(b){
+  const m=String(b.getAttribute('onclick')||'').match(/'([^']+)'/);
+  return m?m[1]:'';
+}
+function todoEn(){
+  const s=DECOR_SUBS[CLI_SUB]||DECOR_SUBS[0];
+  const v=String(val(s.campo)||'').toLowerCase();
+  if(!v||v==='legacy')return '';
+  const dispar=DECOR_SUBS.some(function(x){
+    return String(val(x.campo)||'').toLowerCase()!==v;});
+  if(!dispar)return '';
+  // Extras no vende Essential. Si el motor no tiene ese nivel en su lista, el
+  // atajo dejaria una parte sin llenar, asi que no se ofrece.
+  const sel=MD.getElementById('decorExtrasTier');
+  const hay=sel&&Array.from(sel.options).some(function(o){
+    return String(o.value).toLowerCase()===v;});
+  if(!hay)return '';
+  return '<div class="d-all" onclick="planDecor(\'' + esc(v) + '\')">'+
+         esc(TX('d_all').replace(/\{tier\}/g,nombreDeValor(s.campo,v)))+'</div>';
+}
+
+// El cupo de extras y su desbloqueo progresivo. Los dos numeros salen del
+// motor: `decorAddonAllowance` da el de ahora y Business_Rules el tope. Es la
+// palanca de venta mas honesta que tiene la decoracion — cada parte que elige
+// abre mas extras — y hasta hoy no se veia en ninguna pantalla.
+function cupoDecor(){
+  const t=String(val('decorExtrasTier')||'').toLowerCase();
+  if(!t||t==='legacy')return '';
+  const g=(M.MOTOR.catalog.businessRules||{})['decor_allowance']||{};
+  const tope=parseInt(g['addons_'+t],10)||0;
+  if(!tope)return '';
+  const hoy=(typeof M.decorAddonAllowance==='function')?M.decorAddonAllowance():tope;
+  const at=parseInt(g['addons_full_at_divisions'],10)||3;
+  const n=(typeof M.decorSubsChosen==='function')?M.decorSubsChosen():0;
+  let s=TX('d_quota').replace(/\{n\}/g,String(hoy));
+  if(hoy<tope&&n<at)s+=' '+TX('d_quota_more').replace(/\{full\}/g,String(tope));
+  return s;
+}
+
+function decoracion(){
+  if(!MD.getElementById('decorHonorTier'))
+    return '<div class="cli-soon">'+esc(TX('soon'))+'</div>';
+  const s=DECOR_SUBS[CLI_SUB]||DECOR_SUBS[0];
+  const d=contenidoFeatures({div:'Decor',sub:s.sub,pasos:[{campo:s.campo}]});
+
+  const q=preguntaDe('decor');
+  let h=(q?('<div class="ct-q">'+esc(q)+'</div>'):'')+
+        '<div class="cli-h">'+esc(TX('w5_decor'))+'</div>'+
+        '<div class="cli-sub">'+esc(TX('ct_sub'))+'</div>';
+
+  // Las cuatro partes. La pestana es vista, no decision: lo que decide es la
+  // fila de nivel de abajo. Cada pestana muestra en que quedo su parte, que es
+  // lo que permite recorrerlas sin perder el hilo delante de la familia.
+  h+='<div class="d-tabs">';
+  DECOR_SUBS.forEach(function(x,i){
+    const v=String(val(x.campo)||'');
+    h+='<button class="d-tab'+(i===CLI_SUB?' on':'')+'" onclick="verSub('+i+')">'+
+       '<span>'+esc(TX(x.rot))+'</span>'+
+       '<small>'+esc(v?nombreDeValor(x.campo,v):'—')+'</small></button>';
+  });
+  h+='</div>';
+
+  h+='<div class="ct-step">'+esc(TX('d_tier'))+'</div>'+fila(s.campo,'nivelSub');
+  // El estilo solo aparece cuando el motor lo habilito y hay mas de uno:
+  // `fillDecorTypeOptions` deja fuera los que no tienen precio activo en ese
+  // nivel, y Essential vende un solo centro de mesa.
+  if(s.tipo){
+    const ts=MD.getElementById(s.tipo);
+    const n=ts?Array.from(ts.options).filter(function(o){return o.value;}).length:0;
+    if(ts&&!ts.disabled&&n>1)
+      h+='<div class="ct-step">'+esc(TX('d_style'))+'</div>'+fila(s.tipo,'estiloSub');
+  }
+
+  h+=columnas(d);
+  const cu=cupoDecor();
+  if(cu)h+='<div class="d-quota">'+esc(cu)+'</div>';
+  h+='<div class="d-acc">'+todoEn()+
+     (val(s.campo)?('<div class="d-none" onclick="quitarSub()">'+esc(TX('d_none'))+'</div>'):'')+
+     '</div>';
+  // Esta ventana lleva cuatro partes y hasta doce lineas de incluidos, que es
+  // mas de lo que cabe sin rodar la pantalla. `d-win` la aprieta: lista a dos
+  // columnas y menos aire entre filas. Las ventanas 3 y 4 no se tocan.
+  return '<div class="d-win">'+h+'</div>';
+}
+
+function verSub(i){CLI_SUB=i;render();}
+// Las tres escriben en el campo del cotizador y llaman a SU handler. El plan
+// se aplica con la propia funcion del modo interno, con su propio boton, para
+// no repetir aqui lo que ya hace: soltar los add-ons del plan anterior,
+// llenar las cuatro subdivisiones y volver a dibujar sus add-ons.
+function planDecor(v){
+  const b=Array.from(MD.querySelectorAll('#decorTierBtns .tier-btn'))
+            .find(function(x){return nivelDe(x)===v;});
+  if(b&&typeof M.setDecorPlan==='function')M.setDecorPlan(v,b);
+  if(typeof M.calcTotal==='function')M.calcTotal();
+  render();
+}
+function nivelSub(v){
+  const s=DECOR_SUBS[CLI_SUB]||DECOR_SUBS[0];
+  set(s.campo,v,s.handler);
+  if(typeof M.calcTotal==='function')M.calcTotal();
+  render();
+}
+function estiloSub(v){
+  const s=DECOR_SUBS[CLI_SUB]||DECOR_SUBS[0];
+  if(s.tipo)set(s.tipo,v,'');
+  if(typeof M.calcTotal==='function')M.calcTotal();
+  render();
+}
+// Dejar una parte por fuera es una eleccion legitima y tiene que tener vuelta
+// atras: sin esto, el primer toque en un nivel encierra al vendedor.
+function quitarSub(){
+  const s=DECOR_SUBS[CLI_SUB]||DECOR_SUBS[0];
+  set(s.campo,'',s.handler);
   if(typeof M.calcTotal==='function')M.calcTotal();
   render();
 }
