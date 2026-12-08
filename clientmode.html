@@ -146,9 +146,23 @@ const MOTOR_SRC=QS.get('motor')||'index.html';
 // cozyla (por defecto) | tablet | cliente. Un valor que no sea ninguno de los
 // tres cae a cozyla: antes el tamano de siempre que una pantalla rara.
 const USOS=['cozyla','tablet','cliente'];
+// El uso se recuerda EN ESTE dispositivo. Se abre una vez con ?uso=tablet en
+// la laptop y esa laptop lo guarda; la Cozyla nunca lo recibe y se queda en
+// grande. Para corregirlo, se abre con ?uso=cozyla y vuelve.
+// Cada navegador tiene su propio almacen, asi que un aparato no le cambia el
+// tamano a otro. Si el navegador lo tiene bloqueado, no pasa nada: se cae al
+// parametro de la URL y, sin el, a cozyla.
 const USO=(function(){
   const v=String(QS.get('uso')||'').trim().toLowerCase();
-  return USOS.indexOf(v)>-1?v:'cozyla';
+  if(USOS.indexOf(v)>-1){
+    try{ localStorage.setItem('ch_uso',v); }catch(e){}
+    return v;
+  }
+  try{
+    const g=String(localStorage.getItem('ch_uso')||'');
+    if(USOS.indexOf(g)>-1)return g;
+  }catch(e){}
+  return 'cozyla';
 })();
 let M=null, MD=null;                 // ventana y documento del cotizador
 let CLI_LANG='es', CLI_WIN=1, CLI_WARN='';
@@ -504,6 +518,18 @@ function bandaReglas(){
   if(!r.length)return '';
   return '<div class="cli-rules">'+r.map(function(x){
     return '<div>'+esc(x)+'</div>';}).join('')+'</div>';
+}
+
+// Empezar otra. Vive SOLO en la ventana 8 y solo despues de guardar: ahi ya
+// no hay nada que perder y es el paso natural — entrego la propuesta, entra la
+// siguiente familia. Un boton que borra todo, visible durante la reunion, esta
+// a un dedo de distancia del cliente en una pantalla tactil de 32".
+// Para abandonar a mitad de camino, se recarga la pagina.
+let GUARDADA='';
+async function empezarOtra(){
+  if(typeof M.resetForm==='function')await M.resetForm();
+  GUARDADA=''; CLI_WARN=''; CLI_WIN=1;
+  render();
 }
 
 function idioma(l){CLI_LANG=(l==='en')?'en':'es';render();}
