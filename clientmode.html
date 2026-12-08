@@ -1,0 +1,279 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cardona Hall</title>
+<style>
+/* ──────────────────────────────────────────────────────────────────────────
+   MODO CLIENTE — la pantalla de la reunion.
+
+   Medidas pensadas para una pantalla de 32" leida a 1.2 m, no para un
+   escritorio: cuerpo 24px, etiquetas 20px, titulos 32px, botones de 64px de
+   alto, y el ancho completo en vez de una columna centrada.
+
+   Aqui NO hay motor de precios. El cotizador entero vive en un marco oculto y
+   este archivo lo maneja desde afuera: escribe en sus campos, llama a sus
+   handlers y lee sus resultados. Por eso esta pantalla se puede rehacer tantas
+   veces como haga falta sin tocar el archivo donde vive el motor.
+   ────────────────────────────────────────────────────────────────────────── */
+:root{--gold:#C9A84C;--gold-light:#E8D5A3;--black:#0A0A0A;--white:#FFFFFF;
+      --line:#2A2A2A;--muted:#8A8A8A;--field:#141414;--field-line:#333;}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%}
+body{background:var(--black);color:var(--white);overflow:hidden;
+     font-family:'Helvetica Neue',Helvetica,Arial,sans-serif}
+/* El cotizador: cargado, corriendo, y sin dibujarse en ningun momento. */
+#motor{position:absolute;width:0;height:0;border:0;visibility:hidden}
+#cli{position:fixed;inset:0;display:flex;flex-direction:column;overflow:hidden}
+.cli-top{display:flex;align-items:center;justify-content:space-between;
+     padding:18px 40px;border-bottom:1px solid var(--line);flex:0 0 auto}
+.cli-mark{font-size:22px;letter-spacing:5px;color:var(--gold);font-weight:300}
+.cli-lang button{background:none;border:1px solid #3A3A3A;color:var(--muted);
+     font-size:16px;padding:8px 18px;cursor:pointer;letter-spacing:1px;font-family:inherit}
+.cli-lang button.on{color:var(--black);background:var(--gold);border-color:var(--gold)}
+.cli-nav{display:flex;padding:0 40px;border-bottom:1px solid var(--line);flex:0 0 auto}
+.cli-nav div{padding:16px 22px;font-size:17px;letter-spacing:1px;color:#5A5A5A;
+     border-bottom:3px solid transparent;white-space:nowrap}
+.cli-nav div.on{color:var(--gold);border-bottom-color:var(--gold)}
+.cli-nav div.done{color:var(--muted)}
+.cli-body{flex:1 1 auto;overflow-y:auto;padding:48px 40px 40px}
+.cli-h{font-size:32px;font-weight:300;letter-spacing:2px;margin-bottom:8px}
+.cli-sub{font-size:20px;color:#7A7A7A;margin-bottom:40px}
+.cli-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));
+     gap:28px 56px;max-width:1500px}
+.cli-f{display:flex;flex-direction:column;gap:10px}
+.cli-f label{font-size:20px;letter-spacing:2px;color:var(--muted);text-transform:uppercase}
+.cli-f input,.cli-f select{font-size:24px;padding:18px 20px;background:var(--field);
+     border:1px solid var(--field-line);color:var(--white);width:100%;font-family:inherit}
+.cli-f input:focus,.cli-f select:focus{outline:none;border-color:var(--gold)}
+.cli-note{font-size:18px;color:var(--gold)}
+.cli-warn{font-size:20px;color:#E8A0A0;min-height:26px;padding:0 40px 10px}
+.cli-foot{flex:0 0 auto;padding:28px 40px;border-top:1px solid var(--line);
+     display:flex;align-items:center;justify-content:space-between;gap:32px}
+.cli-read{font-size:22px;color:#C8C8C8;line-height:1.5;max-width:60%}
+.cli-cta{height:64px;padding:0 54px;font-size:21px;letter-spacing:3px;
+     background:var(--gold);color:var(--black);border:none;cursor:pointer;
+     font-family:inherit;text-transform:uppercase}
+.cli-cta[disabled]{background:#333;color:#666;cursor:default}
+.cli-soon{font-size:22px;color:#6A6A6A;padding:60px 0}
+.cli-boot{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;
+     flex-direction:column;gap:18px;background:var(--black);z-index:10}
+.cli-boot .m{font-size:22px;letter-spacing:5px;color:var(--gold);font-weight:300}
+.cli-boot .s{font-size:18px;color:var(--muted);max-width:620px;text-align:center;line-height:1.6}
+</style>
+</head>
+<body>
+<iframe id="motor" title="motor"></iframe>
+<div id="cli"></div>
+<div class="cli-boot" id="boot"><div class="m">CARDONA HALL</div><div class="s" id="bootMsg"></div></div>
+
+<script>
+// ══════════════════════════════════════════════════════════════════════════
+//  El marco. Por defecto `index.html`, que es como se publica el cotizador en
+//  GitHub Pages. Se puede apuntar a otro con ?motor=<archivo>, para probar un
+//  build nuevo sin reemplazar el que esta en produccion.
+// ══════════════════════════════════════════════════════════════════════════
+const QS=new URLSearchParams(location.search);
+const MOTOR_SRC=QS.get('motor')||'index.html';
+let M=null, MD=null;                 // ventana y documento del cotizador
+let CLI_LANG='es', CLI_WIN=1, CLI_WARN='';
+
+const WINS=['w1_portada','w2_paquete','w3_venue','w4_catering','w5_decor',
+            'w6_entertainment','w7_photo','w8_entregar'];
+
+// Ni una palabra de cara al cliente vive en este archivo: todas salen de
+// UI_Text, grupo `client`, que el cotizador ya trae en su catalogo. Si falta
+// una fila se ve la clave entre corchetes, que es ruidoso a proposito: un
+// texto en blanco pasa desapercibido en una reunion, `[f_name]` no.
+function TX(key){
+  const ui=(M&&M.MOTOR&&M.MOTOR.catalog&&M.MOTOR.catalog.ui)||{};
+  const r=ui['client|'+key];
+  if(!r)return '['+key+']';
+  const v=(CLI_LANG==='en')?(r.en||r.es):(r.es||r.en);
+  return String(v==null?'':v);
+}
+function esc(x){return String(x==null?'':x)
+  .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');}
+
+// ── Lectura y escritura contra el cotizador ───────────────────────────────
+// Esta pantalla no calcula nada. Escribe en el mismo campo que usa el modo
+// interno y llama al mismo handler; el motor es uno solo.
+function val(id){const e=MD.getElementById(id);return e?String(e.value||''):'';}
+function set(id,v,handler){
+  const e=MD.getElementById(id);
+  if(!e)return;
+  e.value=v;
+  if(handler&&typeof M[handler]==='function')M[handler]();
+  else e.dispatchEvent(new M.Event('change',{bubbles:true}));
+}
+function st(){return (M&&M.MOTOR)?M.MOTOR.state:{};}
+
+// El dia de la semana tambien es texto de cara al cliente: el motor lo guarda
+// en ingles, aqui se traduce por la hoja y no por una tabla escrita aqui.
+function dow(){
+  const v=val('eventDate').split('/');
+  if(v.length!==3)return '';
+  const d=new Date(parseInt(v[2],10),parseInt(v[0],10)-1,parseInt(v[1],10));
+  return isNaN(d.getTime())?'':TX('dow_'+d.getDay());
+}
+function isoDate(){const p=val('eventDate').split('/');
+  return (p.length===3)?(p[2]+'-'+p[0]+'-'+p[1]):'';}
+
+// La fecha pasa por la MISMA regla de bloqueo que el calendario interno, y por
+// la misma lista. No se duplica la regla, se reusa el dato.
+function setDate(iso){
+  CLI_WARN='';
+  const p=String(iso||'').split('-');
+  if(p.length!==3){render();return;}
+  const ds=p[1]+'/'+p[2]+'/'+p[0];
+  const ext=(st().eventLocation==='external');
+  if(!ext&&((st().reservedDates||[]).indexOf(ds)>-1)){
+    CLI_WARN=TX('date_taken'); render(); return;
+  }
+  MD.getElementById('eventDate').value=ds;
+  st().selectedDate=ds;
+  if(typeof M.onDateChange==='function')M.onDateChange();
+  render();
+}
+
+// Los datos sin los que no se avanza. El que falta se nombra: un boton apagado
+// sin decir por que es una pantalla discutiendo con el vendedor delante del
+// cliente.
+function faltan(){
+  const f=[];
+  if(!val('clientName').trim())f.push(TX('f_name'));
+  if(!val('eventType'))f.push(TX('f_type'));
+  if(!val('eventDate'))f.push(TX('f_date'));
+  if(!(parseInt(val('numGuests'),10)>0))f.push(TX('f_guests'));
+  return f;
+}
+
+// La lectura en voz alta. Es la primera pregunta de descubrimiento de la
+// reunion, asi que la frase vive en la hoja.
+function readBack(){
+  if(faltan().length)return '';
+  return TX('read_back')
+    .replace(/\{day\}/g,dow())
+    .replace(/\{date\}/g,val('eventDate'))
+    .replace(/\{guests\}/g,val('numGuests'))
+    .replace(/\{children\}/g,String(parseInt(val('numChildren'),10)||0))
+    .replace(/\{name\}/g,val('clientName'));
+}
+
+function cabecera(){
+  return '<div class="cli-top"><div class="cli-mark">CARDONA HALL</div>'+
+    '<div class="cli-lang">'+
+      '<button class="'+(CLI_LANG==='es'?'on':'')+'" onclick="idioma(\'es\')">ES</button>'+
+      '<button class="'+(CLI_LANG==='en'?'on':'')+'" onclick="idioma(\'en\')">EN</button>'+
+    '</div></div>';
+}
+function nav(){
+  let h='<div class="cli-nav">';
+  WINS.forEach(function(k,i){
+    const n=i+1;
+    h+='<div class="'+(n===CLI_WIN?'on':(n<CLI_WIN?'done':''))+'">'+esc(TX(k))+'</div>';
+  });
+  return h+'</div>';
+}
+
+function opciones(id){
+  const e=MD.getElementById(id);
+  if(!e)return '';
+  return Array.from(e.options).map(function(o){
+    return '<option value="'+esc(o.value)+'"'+(o.value===val(id)?' selected':'')+'>'+
+           esc(o.textContent)+'</option>';
+  }).join('');
+}
+
+function portada(){
+  const maxG=MD.getElementById('numGuests').getAttribute('max')||'';
+  const dia=dow();
+  const nota=dia?('<div class="cli-note">'+esc(dia)+'</div>'):'';
+  function f(k,ctrl){return '<div class="cli-f"><label>'+esc(TX(k))+'</label>'+ctrl+'</div>';}
+  return '<div class="cli-h">'+esc(TX('w1_title'))+'</div>'+
+    '<div class="cli-sub">'+esc(TX('w1_sub'))+'</div>'+
+    '<div class="cli-grid">'+
+      f('f_name','<input type="text" value="'+esc(val('clientName'))+'" '+
+        'oninput="set(\'clientName\',this.value);foot()">')+
+      f('f_phone','<input type="tel" value="'+esc(val('phone'))+'" '+
+        'oninput="set(\'phone\',this.value);foot()">')+
+      f('f_type','<select onchange="set(\'eventType\',this.value,\'onEventTypeChange\');render()">'+
+        opciones('eventType')+'</select>')+
+      f('f_place','<select onchange="set(\'eventLocation\',this.value,\'onEventLocationChange\');render()">'+
+        opciones('eventLocation')+'</select>')+
+      f('f_date','<input type="date" value="'+esc(isoDate())+'" onchange="setDate(this.value)">'+nota)+
+      f('f_guests','<input type="number" min="1" '+(maxG?('max="'+esc(maxG)+'" '):'')+
+        'value="'+esc(val('numGuests'))+'" '+
+        'oninput="set(\'numGuests\',this.value,\'onGuestsChange\');render()">')+
+      f('f_children','<input type="number" min="0" value="'+esc(val('numChildren'))+'" '+
+        'oninput="set(\'numChildren\',this.value);foot()">')+
+    '</div>';
+}
+
+function render(){
+  const cuerpo=(CLI_WIN===1)?portada()
+    :'<div class="cli-soon">'+esc(TX('soon'))+'</div>';
+  document.getElementById('cli').innerHTML=
+    cabecera()+nav()+
+    '<div class="cli-body">'+cuerpo+'</div>'+
+    '<div class="cli-warn">'+esc(CLI_WARN)+'</div>'+
+    '<div class="cli-foot"><div class="cli-read" id="read"></div>'+
+    '<button class="cli-cta" id="cta" onclick="next()"></button></div>';
+  foot();
+}
+
+// El pie se refresca solo, sin volver a dibujar la pantalla: redibujar en cada
+// tecla le quita el foco al campo que el vendedor esta escribiendo.
+function foot(){
+  const r=document.getElementById('read'), b=document.getElementById('cta');
+  if(!r||!b)return;
+  const f=faltan();
+  b.textContent=TX('cta_confirm');
+  b.disabled=f.length>0;
+  r.textContent=f.length?TX('missing').replace(/\{list\}/g,f.join(', ')):readBack();
+}
+
+function idioma(l){CLI_LANG=(l==='en')?'en':'es';render();}
+function next(){if(faltan().length)return;CLI_WARN='';CLI_WIN=Math.min(WINS.length,CLI_WIN+1);render();}
+function go(n){CLI_WIN=Math.max(1,Math.min(WINS.length,n));render();}
+
+// ── Arranque ──────────────────────────────────────────────────────────────
+// Se espera a que el cotizador termine de cargar sus catalogos. Si no llega,
+// se dice que revisar: en una reunion, una pantalla en blanco sin explicacion
+// es peor que un error.
+function boot(msg){const e=document.getElementById('bootMsg');if(e)e.textContent=msg;}
+(function(){
+  const fr=document.getElementById('motor');
+  let fallo=false;
+  fr.addEventListener('error',function(){fallo=true;});
+  boot('Cargando…');
+  fr.src=MOTOR_SRC;
+  let n=0;
+  const t=setInterval(function(){
+    n++;
+    try{
+      const w=fr.contentWindow, d=fr.contentDocument;
+      if(w&&d&&w.MOTOR&&w.MOTOR.listo&&typeof w.calcTotal==='function'){
+        clearInterval(t);
+        M=w; MD=d;
+        document.getElementById('boot').style.display='none';
+        render();
+        return;
+      }
+    }catch(e){
+      clearInterval(t);
+      boot('No se pudo abrir el cotizador desde esta pagina. Los dos archivos '+
+           'tienen que estar en la misma carpeta del mismo sitio.');
+      return;
+    }
+    if(n>160||fallo){
+      clearInterval(t);
+      boot('El cotizador no termino de cargar. Revise que '+MOTOR_SRC+
+           ' este en esta misma carpeta y que el Apps Script responda.');
+    }
+  },250);
+})();
+</script>
+</body>
+</html>
