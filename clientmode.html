@@ -113,6 +113,16 @@ body{background:var(--black);color:var(--white);overflow:hidden;
 .d-all{font-size:18px;color:var(--gold-light);cursor:pointer;
      border:1px solid var(--field-line);padding:13px 26px;display:inline-block}
 .d-acc{display:flex;align-items:center;gap:28px;flex-wrap:wrap;margin-top:24px}
+.rs{max-width:1100px;margin-bottom:38px}
+.rs-r{display:grid;grid-template-columns:260px minmax(0,1fr);gap:24px;
+     padding:16px 0;border-bottom:1px solid var(--field-line)}
+.rs-k{font-size:17px;letter-spacing:2.4px;color:var(--muted);text-transform:uppercase}
+.rs-v{font-size:22px;color:#E8E8E8}
+.rs-b{min-width:340px}
+.rs-b[disabled]{opacity:.35;cursor:default}
+.qr-wrap{display:flex;flex-direction:column;align-items:center;gap:18px;margin:10px 0 6px}
+.qr-wrap canvas{image-rendering:pixelated;background:#FFF;padding:14px}
+.qr-hint{font-size:20px;color:var(--muted);letter-spacing:1px}
 /* La decoracion es la ventana mas cargada: cuatro partes, su nivel, su estilo
    y hasta doce lineas de incluidos. Se aprieta solo aqui. */
 .d-win .cli-h{margin-bottom:2px}
@@ -425,6 +435,7 @@ function render(){
     :(CLI_WIN===5)?decoracion()
     :(CLI_WIN===6)?fiesta()
     :(CLI_WIN===7)?fotos()
+    :(CLI_WIN===8)?entregar()
     :CATS[CLI_WIN]?categoria(CLI_WIN)
     :'<div class="cli-soon">'+esc(TX('soon'))+'</div>';
   document.getElementById('cli').innerHTML=
@@ -435,10 +446,13 @@ function render(){
     (CLI_WIN===1
       ? '<div class="cli-foot"><div class="cli-read" id="read"></div>'+
         '<button class="cli-cta" id="cta" onclick="next()"></button></div>'
+      : (CLI_WIN===8&&GUARDADA)
+      ? '<div class="cli-foot"><div class="cli-read"></div></div>'
       : '<div class="cli-foot"><button class="cli-back" onclick="ir('+(CLI_WIN-1)+')">'+
         esc(TX('back'))+'</button><div class="cli-read"></div>'+
         ((CATS[CLI_WIN]||CLI_WIN===5||CLI_WIN===6||CLI_WIN===7)?('<button class="cli-cta" onclick="seguir()">'+esc(TX('cta_next'))+'</button>'):'')+
         '</div>');
+  if(CLI_WIN===8&&GUARDADA)pintarQr();
   foot();
 }
 
@@ -574,6 +588,11 @@ function setInvitados(v){
 
 function bandaReglas(){
   if(CLI_WIN<2)return '';
+  // Ya entregada no hay nada que corregir: `saveQuotation` limpio el
+  // formulario, asi que `validateQuote` vuelve a quejarse de una cotizacion
+  // vacia. Esos avisos son del formulario nuevo, no de lo que se acaba de
+  // entregar, y en la pantalla del QR se leerian como un problema.
+  if(CLI_WIN===8&&GUARDADA)return '';
   const r=reglas();
   if(fechaPasada())r.unshift(TX('rule_past_date'));
   if(!r.length)return '';
@@ -1247,6 +1266,106 @@ function quitarFoto(){
   const s=PHOTO_SUBS[CLI_SUB2]||PHOTO_SUBS[0];
   set(s.campo,'','onPhotoSubChange');
   if(typeof M.calcTotal==='function')M.calcTotal();
+  render();
+}
+
+// ── Ventana 8 · Guardar y entregar ────────────────────────────────────────
+// La unica ventana que ESCRIBE. Todo lo que hace es llamar a `saveQuotation`,
+// que es la misma puerta del modo interno: valida, guarda, y despues vuelve a
+// LEER la hoja para confirmar que el COT# quedo escrito — porque el POST al
+// Apps Script es opaco y responder no prueba nada.
+//
+// Dos estados: antes de guardar se repasa lo elegido; despues de guardar ya no
+// hay nada que repasar, solo el QR y la siguiente familia.
+let GUARDANDO=false;
+
+function fila8(k,v){return {k:TX(k),v:v||TX('s_none')};}
+// El repaso sale del estado del motor y de los mismos nombres que la familia
+// vio en cada ventana. Sin una sola cifra: el precio se presenta una vez y
+// completo, en la propuesta, no suelto en una pantalla de 32".
+function resumen(){
+  const s=st(), f=[];
+  f.push(fila8('w3_venue',
+    val('venueTier')?nombreDeValor('venueTier',val('venueTier')):''));
+  const pl=val('cateringPlan');
+  f.push(fila8('w4_catering', pl?nombrePlan(pl):''));
+
+  const dp=String(s.decorPlan||'na');
+  let dec='';
+  if(dp&&dp!=='na')dec=TX('s_all').replace(/\{tier\}/g,cap(dp));
+  else dec=DECOR_SUBS.filter(function(x){return val(x.campo);})
+        .map(function(x){return TX(x.rot)+' '+nombreDeValor(x.campo,val(x.campo));})
+        .join('  ·  ');
+  f.push(fila8('w5_decor',dec));
+
+  const e2=escaleraFiesta(), se=elegidoFiesta(e2);
+  f.push(fila8('w6_entertainment', se.x?se.x.nombre:''));
+
+  const pp=String(s.photoPlan||'na');
+  let fo='';
+  if(pp&&pp!=='na'){const c=cubre(pp); fo=pp+(c?('  ·  '+c):'');}
+  else fo=PHOTO_SUBS.filter(function(x){return val(x.campo);})
+        .map(function(x){return TX(x.rot)+' '+nombreDeValor(x.campo,val(x.campo));})
+        .join('  ·  ');
+  f.push(fila8('w7_photo',fo));
+  return f;
+}
+
+function entregar(){
+  if(GUARDADA)return entregada();
+  const f=faltan(), r=reglas();
+  let h='<div class="cli-h">'+esc(TX('w8_title'))+'</div>'+
+        '<div class="cli-sub">'+esc(TX('w8_sub'))+'</div>'+
+        '<div class="rs">'+resumen().map(function(x){
+          return '<div class="rs-r"><div class="rs-k">'+esc(x.k)+'</div>'+
+                 '<div class="rs-v">'+esc(x.v)+'</div></div>';}).join('')+'</div>';
+  // El boton se apaga por lo que diga el motor, no por una condicion escrita
+  // aqui: faltantes de `missingRequiredIds` y bloqueos de `validateQuote`.
+  const listo=!f.length&&!r.length&&!GUARDANDO;
+  h+='<button class="cli-cta rs-b" onclick="guardarEntregar()"'+(listo?'':' disabled')+'>'+
+     esc(GUARDANDO?TX('saving'):TX('cta_save'))+'</button>';
+  if(f.length)
+    h+='<div class="ct-none">'+esc(TX('missing').replace(/\{list\}/g,f.join(', ')))+'</div>';
+  return h;
+}
+
+function entregada(){
+  const d=(M.MOTOR&&M.MOTOR.delivery)||{};
+  const cab=[d.name,d.cot].filter(function(x){return x;}).join('  ·  ');
+  return '<div class="cli-h">'+esc(TX('saved_title'))+'</div>'+
+    '<div class="cli-sub">'+esc(cab)+'</div>'+
+    '<div class="qr-wrap"><canvas id="qrCli"></canvas>'+
+    '<div class="qr-hint">'+esc(TX('qr_hint'))+'</div></div>'+
+    '<div class="d-acc"><div class="d-all" onclick="empezarOtra()">'+
+    esc(TX('again'))+'</div></div>';
+}
+
+// El QR se dibuja con la funcion del cotizador, que arma la matriz sin salir a
+// la red: un servicio externo de QR recibiria el token, y el token es lo unico
+// que protege esa cotizacion. Y lleva el marcador de mesa, porque este codigo
+// se escanea con el cliente sentado al frente — la propuesta entonces se calla
+// el deposito y la banda de preferencia de fecha. Eso lo decide el cotizador.
+function pintarQr(){
+  const cv=document.getElementById('qrCli');
+  if(!cv||typeof M.proposalLink!=='function'||typeof M.drawQr!=='function')return;
+  const link=M.proposalLink(GUARDADA,true);
+  if(!link){cv.style.display='none';return;}
+  const px=Math.min(420,Math.max(260,Math.floor(window.innerHeight*0.36)));
+  try{ M.drawQr(cv,link,px); }catch(e){ cv.style.display='none'; }
+}
+
+async function guardarEntregar(){
+  if(GUARDANDO||GUARDADA)return;
+  if(faltan().length||reglas().length)return;
+  GUARDANDO=true; CLI_WARN=''; render();
+  try{ if(typeof M.saveQuotation==='function')await M.saveQuotation(); }
+  catch(e){}
+  GUARDANDO=false;
+  // `saveQuotation` guarda la entrega ANTES de limpiar el formulario, y la
+  // puerta del motor la deja leer desde aqui. Si no hay token, no se guardo.
+  const d=(M.MOTOR&&M.MOTOR.delivery)||{};
+  GUARDADA=String(d.token||'');
+  CLI_WARN=GUARDADA?'':TX('save_err');
   render();
 }
 
