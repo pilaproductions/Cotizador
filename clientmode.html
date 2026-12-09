@@ -1051,8 +1051,25 @@ function extrasDecor(){
     const i=TIER_ORDER.indexOf(String(a['Item_Tier']||'').trim().toLowerCase());
     return (i<0)?TIER_ORDER.length:i;
   };
-  const lista=M.decorAddonsAvailable().slice().sort(function(a,b){
-    return rango(a)-rango(b);});
+  const lista=M.decorAddonsAvailable().slice();
+  const rows=(st().addons&&st().addons.decor)||[];
+  // Un extra ya elegido puede DESAPARECER de la lista disponible al cambiar de
+  // nivel — el nivel nuevo ya lo trae incluido, o deja de aplicar — y sin
+  // embargo su renglon sigue en la cotizacion y se sigue cobrando. Elegir
+  // Maestro de ceremonias con el plan Essential y despues subir a Legacy deja
+  // un MC de mas encima de un plan que ya lo trae. Decor y Photo sueltan sus
+  // add-ons al cambiar de plan; Entertainment no.
+  // Mientras eso se decida en el motor, aqui NO se esconde: lo que se cobra se
+  // ve, y se puede quitar.
+  const vistos={};
+  lista.forEach(function(a){vistos[String(a['Addon_ID'])]=1;});
+  rows.forEach(function(r){
+    if(!r.addonId||vistos[String(r.addonId)])return;
+    const a=((M.MOTOR.catalog.addons)||[]).find(function(x){
+      return String(x['Addon_ID'])===String(r.addonId);});
+    if(a){vistos[String(a['Addon_ID'])]=1;lista.push(a);}
+  });
+  lista.sort(function(a,b){return rango(a)-rango(b);});
   if(!lista.length)return '';
   let h='<div class="ct-step">'+esc(TX('ex_title'))+'</div><div class="ex-wrap">';
   lista.forEach(function(a){
@@ -1079,6 +1096,74 @@ function tocarExtra(id){
   const fila=(typeof M.addonRowFor==='function')?M.addonRowFor('decor',id):'';
   if(fila){ if(typeof M.removeAddonRow==='function')M.removeAddonRow('decor',fila); }
   else { if(typeof M.addAddonById==='function')M.addAddonById('decor',id); }
+  if(typeof M.calcTotal==='function')M.calcTotal();
+  render();
+}
+
+// ── Los extras de la fiesta y de las fotos ────────────────────────────────
+// Aqui no hay cupo: entretenimiento y fotos no tienen filas de cuota, asi que
+// todo extra suyo se cobra. Eso NO lo decide esta pantalla — es lo que hace
+// `decorAddonAllowance` solo para Decor, y la ausencia de equivalente para las
+// otras dos. La lista la da `addonsForDivision`, que filtra por activo, por
+// familia de evento y por `Applies_To_Tiers`, que significa "este nivel
+// todavia lo puede comprar porque aun no lo trae incluido".
+//
+// La diferencia entre las dos: el paquete de fotos SI mete add-ons adentro,
+// en cero, y esos no se tocan. Quitar de la mesa algo que el paquete ya pago
+// no es una decision del cliente; si hay que sacarlo, se saca en modo interno.
+function extrasSimples(div){
+  if(typeof M.addonsForDivision!=='function')return '';
+  let lista=[];
+  try{ lista=M.addonsForDivision(div)||[]; }catch(e){ return ''; }
+  const rows=(st().addons&&st().addons[div])||[];
+  // Un extra ya elegido puede DESAPARECER de la lista disponible al cambiar de
+  // nivel — el nivel nuevo ya lo trae incluido, o deja de aplicar — y sin
+  // embargo su renglon sigue en la cotizacion y se sigue cobrando. Elegir
+  // Maestro de ceremonias con el plan Essential y despues subir a Legacy deja
+  // un MC de mas encima de un plan que ya lo trae. Decor y Photo sueltan sus
+  // add-ons al cambiar de plan; Entertainment no.
+  // Mientras eso se decida en el motor, aqui NO se esconde: lo que se cobra se
+  // ve, y se puede quitar.
+  const vistos={};
+  lista.forEach(function(a){vistos[String(a['Addon_ID'])]=1;});
+  rows.forEach(function(r){
+    if(!r.addonId||vistos[String(r.addonId)])return;
+    const a=((M.MOTOR.catalog.addons)||[]).find(function(x){
+      return String(x['Addon_ID'])===String(r.addonId);});
+    if(a){vistos[String(a['Addon_ID'])]=1;lista.push(a);}
+  });
+  if(!lista.length)return '';
+  const filaDe=function(id){
+    return rows.find(function(r){return String(r.addonId)===String(id);})||null;
+  };
+  // Lo que el paquete trae va primero: es la buena noticia, y leerla antes
+  // cambia como suena todo lo que viene despues.
+  const orden=lista.slice().sort(function(a,b){
+    const ra=filaDe(a['Addon_ID']), rb=filaDe(b['Addon_ID']);
+    return ((rb&&rb.included)?1:0)-((ra&&ra.included)?1:0);
+  });
+  let h='<div class="ct-step">'+esc(TX('ex_title'))+'</div><div class="ex-wrap">';
+  orden.forEach(function(a){
+    const id=String(a['Addon_ID']);
+    const r=filaDe(id);
+    const inc=!!(r&&r.included);
+    const e=r?(inc?'included':'additional'):'';
+    const resp=(typeof M.addonOptLabel==='function')?M.addonOptLabel(a):a['Name'];
+    h+='<button class="ex'+(r?' on':'')+'"'+
+       (inc?' disabled':(' onclick="tocarSimple(\''+esc(div)+'\',\''+esc(id)+'\')"'))+'>'+
+       '<span>'+esc(nombreAddon(id,resp))+'</span>'+
+       (e?('<small class="ex-'+esc(e)+'">'+esc(TX('ex_'+e))+'</small>'):'')+
+       '</button>';
+  });
+  return h+'</div>';
+}
+
+function tocarSimple(div,id){
+  const rows=(st().addons&&st().addons[div])||[];
+  const r=rows.find(function(x){return String(x.addonId)===String(id);});
+  if(r&&r.included)return;                    // lo que trae el paquete no se toca
+  if(r){ if(typeof M.removeAddonRow==='function')M.removeAddonRow(div,r.id); }
+  else { if(typeof M.addAddonById==='function')M.addAddonById(div,id); }
   if(typeof M.calcTotal==='function')M.calcTotal();
   render();
 }
@@ -1189,7 +1274,8 @@ function fiesta(){
   return (q?('<div class="ct-q">'+esc(q)+'</div>'):'')+
          '<div class="cli-h">'+esc(TX('w6_entertainment'))+'</div>'+
          '<div class="cli-sub">'+esc(TX('ct_sub'))+'</div>'+
-         '<div class="ct-step">'+esc(TX('d_tier'))+'</div>'+bt+columnas(d);
+         '<div class="ct-step">'+esc(TX('d_tier'))+'</div>'+bt+columnas(d)+
+         extrasSimples('entertainment');
 }
 
 // Escribe en el campo que toque y llama a SU handler. El otro campo lo mueve
@@ -1263,20 +1349,6 @@ function nombreAddon(id,respaldo){
   return (CLI_LANG==='es'&&es)?es:String(a['Name']||respaldo||'');
 }
 
-// Lo que el paquete trae ademas de las tres partes: impresos y extras. El
-// motor ya los dejo en `state.addons.photo` marcados `included`. Aqui solo se
-// traduce el nombre.
-function extrasFoto(){
-  const rows=(st().addons&&st().addons.photo)||[];
-  const n=[];
-  rows.forEach(function(r){
-    if(!r.included)return;
-    const nom=nombreAddon(r.addonId,r.name);
-    if(nom&&n.indexOf(nom)<0)n.push(nom);
-  });
-  return n.length?TX('ph_also').replace(/\{list\}/g,n.join(', ')):'';
-}
-
 function fotos(){
   if(!MD.getElementById('photoTier'))
     return '<div class="cli-soon">'+esc(TX('soon'))+'</div>';
@@ -1289,9 +1361,6 @@ function fotos(){
         '<div class="cli-sub">'+esc(TX('ct_sub'))+'</div>'+
         '<div class="ct-step">'+esc(TX('ph_bundle'))+'</div>'+filaPaquetes();
 
-  const ex=extrasFoto();
-  if(ex)h+='<div class="d-quota">'+esc(ex)+'</div>';
-
   h+='<div class="d-tabs">';
   PHOTO_SUBS.forEach(function(x,i){
     const v=String(val(x.campo)||'');
@@ -1302,7 +1371,7 @@ function fotos(){
   h+='</div>';
 
   h+='<div class="ct-step">'+esc(TX('d_tier'))+'</div>'+fila(s.campo,'nivelFoto')+
-     columnas(d);
+     columnas(d)+extrasSimples('photo');
   if(val(s.campo))
     h+='<div class="d-acc"><div class="d-none" onclick="quitarFoto()">'+
        esc(TX('d_none'))+'</div></div>';
