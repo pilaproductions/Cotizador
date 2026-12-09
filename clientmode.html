@@ -113,6 +113,15 @@ body{background:var(--black);color:var(--white);overflow:hidden;
 .d-all{font-size:18px;color:var(--gold-light);cursor:pointer;
      border:1px solid var(--field-line);padding:13px 26px;display:inline-block}
 .d-acc{display:flex;align-items:center;gap:28px;flex-wrap:wrap;margin-top:24px}
+.ex-wrap{display:flex;flex-wrap:wrap;gap:12px;max-width:1620px}
+.ex{padding:11px 22px;background:var(--field);color:#C8C8C8;cursor:pointer;
+     border:1px solid var(--field-line);font-family:inherit;font-size:18px;
+     display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left}
+.ex.on{border-color:var(--gold);color:#F0F0F0}
+.ex small{font-size:12px;letter-spacing:1.4px;text-transform:uppercase}
+.ex-included{color:var(--gold)}
+.ex-additional{color:#C08A3E}
+.ex-upgrade,.ex-item{color:#8A8A8A}
 .rs{max-width:1100px;margin-bottom:38px}
 .rs-r{display:grid;grid-template-columns:260px minmax(0,1fr);gap:24px;
      padding:16px 0;border-bottom:1px solid var(--field-line)}
@@ -1007,6 +1016,7 @@ function decoracion(){
   h+=columnas(d);
   const cu=cupoDecor();
   if(cu)h+='<div class="d-quota">'+esc(cu)+'</div>';
+  if(s.sub==='Add-Ons')h+=extrasDecor();
   h+='<div class="d-acc">'+todoEn()+
      (val(s.campo)?('<div class="d-none" onclick="quitarSub()">'+esc(TX('d_none'))+'</div>'):'')+
      '</div>';
@@ -1014,6 +1024,63 @@ function decoracion(){
   // mas de lo que cabe sin rodar la pantalla. `d-win` la aprieta: lista a dos
   // columnas y menos aire entre filas. Las ventanas 3 y 4 no se tocan.
   return '<div class="d-win">'+h+'</div>';
+}
+
+// ── Los extras de la decoracion ───────────────────────────────────────────
+// Esta lista no decide nada. Quien esta disponible lo dice
+// `decorAddonsAvailable` — filtra por nivel, por lo que ya trae el nivel, y
+// por la FAMILIA del evento — y en que estado queda cada uno elegido lo dice
+// `decorAddonStatuses`: incluido dentro del cupo, se suma pasado el cupo, de
+// nivel superior, o se cotiza aparte.
+//
+// Los NO elegidos se muestran con el nombre solo. Adivinar aqui en que estado
+// quedarian seria reescribir el reparto de cupo del motor, que es justo lo que
+// esta pantalla no hace: se toca, el motor lo clasifica, y la etiqueta aparece
+// con la verdad. Si quedo en "se suma" y no lo querian, se toca otra vez.
+function extrasDecor(){
+  if(typeof M.decorAddonsAvailable!=='function')return '';
+  if(!String(val('decorExtrasTier')||''))return '';
+  const est=(typeof M.decorAddonStatuses==='function')
+            ? M.decorAddonStatuses() : {map:{},used:0,allow:0};
+  // Orden: primero los del nivel mas bajo, que son los que entran al cupo sin
+  // subir de nivel. El orden sale de Item_Tier, no de un criterio escrito aqui.
+  // Sin `Item_Tier` va al final, no al principio: hoy el unico asi es el
+  // pastel, que no entra a cupo y se cotiza aparte. Abrir la lista con lo mas
+  // caro y lo que no esta incluido es empezar la conversacion al reves.
+  const rango=function(a){
+    const i=TIER_ORDER.indexOf(String(a['Item_Tier']||'').trim().toLowerCase());
+    return (i<0)?TIER_ORDER.length:i;
+  };
+  const lista=M.decorAddonsAvailable().slice().sort(function(a,b){
+    return rango(a)-rango(b);});
+  if(!lista.length)return '';
+  let h='<div class="ct-step">'+esc(TX('ex_title'))+'</div><div class="ex-wrap">';
+  lista.forEach(function(a){
+    const id=String(a['Addon_ID']);
+    const fila=(typeof M.addonRowFor==='function')?M.addonRowFor('decor',id):'';
+    const e=fila?String(est.map[fila]||''):'';
+    // Dos Welcome Sign y dos Guest List Sign solo se distinguen por `Level`.
+    // El modo interno ya sabe nombrarlos; se reusa ese nombre como respaldo
+    // cuando la hoja todavia no tiene el espanol.
+    const resp=(typeof M.addonOptLabel==='function')?M.addonOptLabel(a):a['Name'];
+    h+='<button class="ex'+(fila?' on':'')+'" onclick="tocarExtra(\''+esc(id)+'\')">'+
+       '<span>'+esc(nombreAddon(id,resp))+'</span>'+
+       (e?('<small class="ex-'+esc(e)+'">'+esc(TX('ex_'+e))+'</small>'):'')+
+       '</button>';
+  });
+  return h+'</div>';
+}
+
+// Tocar agrega o quita, con las funciones del cotizador. `addAddonById` arma
+// el renglon y le elige el add-on como lo haria el vendedor a mano; si ya
+// estaba, `removeAddonRow` lo saca. El reparto de cupo y el precio los rehace
+// el motor, no esta pantalla.
+function tocarExtra(id){
+  const fila=(typeof M.addonRowFor==='function')?M.addonRowFor('decor',id):'';
+  if(fila){ if(typeof M.removeAddonRow==='function')M.removeAddonRow('decor',fila); }
+  else { if(typeof M.addAddonById==='function')M.addAddonById('decor',id); }
+  if(typeof M.calcTotal==='function')M.calcTotal();
+  render();
 }
 
 function verSub(i){CLI_SUB=i;render();}
