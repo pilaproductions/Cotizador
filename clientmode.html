@@ -423,6 +423,7 @@ function render(){
   const cuerpo=(CLI_WIN===1)?portada()
     :(CLI_WIN===2)?paquete()
     :(CLI_WIN===5)?decoracion()
+    :(CLI_WIN===6)?fiesta()
     :CATS[CLI_WIN]?categoria(CLI_WIN)
     :'<div class="cli-soon">'+esc(TX('soon'))+'</div>';
   document.getElementById('cli').innerHTML=
@@ -435,7 +436,7 @@ function render(){
         '<button class="cli-cta" id="cta" onclick="next()"></button></div>'
       : '<div class="cli-foot"><button class="cli-back" onclick="ir('+(CLI_WIN-1)+')">'+
         esc(TX('back'))+'</button><div class="cli-read"></div>'+
-        ((CATS[CLI_WIN]||CLI_WIN===5)?('<button class="cli-cta" onclick="seguir()">'+esc(TX('cta_next'))+'</button>'):'')+
+        ((CATS[CLI_WIN]||CLI_WIN===5||CLI_WIN===6)?('<button class="cli-cta" onclick="seguir()">'+esc(TX('cta_next'))+'</button>'):'')+
         '</div>');
   foot();
 }
@@ -679,14 +680,30 @@ function texto(f){
 // frase por plan en Catering_Tiers.Includes_ES. Catering no tiene NI UNA fila
 // en Package_Features — por eso no se puede usar el mismo camino. Ninguna de
 // las dos listas se escribe aqui.
+// Si el nivel de arriba contiene todo lo del actual, se resta y se dice lo que
+// SUMA. Si no lo contiene, restar afirmaria algo falso, y pasa de verdad:
+// Legacy de decoracion es una sola linea de diseno a medida, y el plan
+// Essential de la fiesta no trae la iluminacion que si trae "Sonido e
+// Iluminacion". Ahi se muestra entero, con otro titulo. Misma regla que ya se
+// uso para cruzar de linea en la comida: afirmar menos antes que afirmar mal.
+function comparar(trae,sigRows){
+  if(!sigRows||!sigRows.length)return {sube:[],titulo:'up_title'};
+  const nx=sigRows.map(function(f){return f.feature;});
+  const pierde=trae.some(function(f){return nx.indexOf(f.feature)<0;});
+  if(pierde)return {sube:sigRows.map(texto),titulo:'up_full'};
+  return {sube:sigRows.filter(function(f){
+            return !trae.some(function(t){return t.feature===f.feature;});
+          }).map(texto), titulo:'up_title'};
+}
+
 function contenidoFeatures(c){
   const campo=c.pasos[0].campo;
   const actual=String(val(campo)||'').toLowerCase();
   const trae=rasgos(c.div,c.sub,actual).filter(function(f){return f.included;});
   const sig=actual?TIER_ORDER[TIER_ORDER.indexOf(actual)+1]:'';
-  const sube=sig?rasgos(c.div,c.sub,sig).filter(function(f){
-    return f.included&&!trae.some(function(t){return t.feature===f.feature;});}):[];
-  return {trae:trae.map(texto), sube:sube.map(texto), titulo:'up_title',
+  const cmp=comparar(trae,sig?rasgos(c.div,c.sub,sig)
+                               .filter(function(f){return f.included;}):[]);
+  return {trae:trae.map(texto), sube:cmp.sube, titulo:cmp.titulo,
           sigNombre:sig?nombreDeValor(campo,sig):'', nota:''};
 }
 
@@ -1000,6 +1017,96 @@ function estiloSub(v){
 function quitarSub(){
   const s=DECOR_SUBS[CLI_SUB]||DECOR_SUBS[0];
   set(s.campo,'',s.handler);
+  if(typeof M.calcTotal==='function')M.calcTotal();
+  render();
+}
+
+// ── Ventana 6 · La fiesta ─────────────────────────────────────────────────
+// Entretenimiento y sonido NO son dos preguntas. El motor ya los trata como
+// una sola: elegir un plan fija el sonido que le toca (`sound_map`) y apaga
+// el desplegable de sonido; elegir una linea de sonido suelta limpia el plan
+// y lo apaga. Son excluyentes porque son el mismo escalon visto desde abajo o
+// desde arriba.
+//
+// Y el orden ya esta en la base: `Business_Rules.ent_rank`, que el propio
+// cotizador lee con `entRank()`. Sonido 1 · Sonido e Iluminacion 2 · Essential
+// 3 · Elegant 4 · Prestige 5 · Legacy 6. Aqui se dibuja como lo que es: una
+// sola fila de seis, de menos a mas.
+function escaleraFiesta(){
+  const ent=MD.getElementById('entPlan'), snd=MD.getElementById('soundPlan');
+  if(!ent||!snd)return [];
+  const out=[];
+  Array.from(snd.options).forEach(function(o){
+    if(o.value)out.push({campo:'soundPlan',handler:'onSoundPlanChange',
+                         valor:o.value,nombre:nombreOpcion('soundPlan',o)});
+  });
+  Array.from(ent.options).forEach(function(o){
+    if(o.value)out.push({campo:'entPlan',handler:'onEntPlanChange',
+                         valor:o.value,nombre:nombreOpcion('entPlan',o)});
+  });
+  out.sort(function(a,b){
+    const ra=(typeof M.entRank==='function')?(M.entRank(a.valor)||99):99;
+    const rb=(typeof M.entRank==='function')?(M.entRank(b.valor)||99):99;
+    return ra-rb;
+  });
+  return out;
+}
+// Lo elegido es el plan si hay plan; si no, la linea de sonido. Nunca los dos:
+// el motor no lo permite.
+function elegidoFiesta(esc2){
+  const p=String(val('entPlan')||''), s=String(val('soundPlan')||'');
+  for(let i=0;i<esc2.length;i++){
+    const x=esc2[i];
+    if(p&&x.campo==='entPlan'&&x.valor===p)return {i:i,x:x};
+    if(!p&&s&&x.campo==='soundPlan'&&x.valor===s)return {i:i,x:x};
+  }
+  return {i:-1,x:null};
+}
+
+function fiesta(){
+  const esc2=escaleraFiesta();
+  if(!esc2.length)return '<div class="cli-soon">'+esc(TX('soon'))+'</div>';
+  const sel=elegidoFiesta(esc2);
+
+  let bt='<div class="ct-tiers">';
+  esc2.forEach(function(x,i){
+    bt+='<button class="ct-t'+(i===sel.i?' on':'')+'"'+
+        ' onclick="elegirFiesta('+i+')"><span>'+esc(x.nombre)+'</span></button>';
+  });
+  bt+='</div>';
+
+  // El nombre del nivel en Package_Features es el mismo que muestra el motor
+  // en su opcion — "Sound & Lighting", "Elegant" —, asi que no hace falta
+  // ningun mapa escrito aqui.
+  const trae=sel.x?rasgos('Entertainment','',sel.x.nombre)
+                     .filter(function(f){return f.included;}):[];
+  const sig=(sel.i>-1&&sel.i+1<esc2.length)?esc2[sel.i+1]:null;
+  const sigRows=sig?rasgos('Entertainment','',sig.nombre)
+                      .filter(function(f){return f.included;}):[];
+  const cmp=comparar(trae,sigRows);
+  const d={trae:trae.map(texto), sube:cmp.sube, titulo:cmp.titulo,
+           sigNombre:sig?sig.nombre:'',
+           // Que el plan ya trae el sonido hay que decirlo: si no, se lee como
+           // si al subir de "Sonido e Iluminacion" a un plan se perdiera.
+           nota:(sel.x&&sel.x.campo==='entPlan')?TX('p_sound_inc'):''};
+
+  const q=preguntaDe('ent');
+  return (q?('<div class="ct-q">'+esc(q)+'</div>'):'')+
+         '<div class="cli-h">'+esc(TX('w6_entertainment'))+'</div>'+
+         '<div class="cli-sub">'+esc(TX('ct_sub'))+'</div>'+
+         '<div class="ct-step">'+esc(TX('d_tier'))+'</div>'+bt+columnas(d);
+}
+
+// Escribe en el campo que toque y llama a SU handler. El otro campo lo mueve
+// el motor: ahi vive que el plan fija el sonido y que el sonido limpia el plan.
+function elegirFiesta(i){
+  const x=escaleraFiesta()[i];
+  if(!x)return;
+  // Al bajar de un plan a una linea de sonido hay que soltar el plan primero:
+  // `onSoundPlanChange` apaga el plan, pero el motor deja el plan escrito si
+  // nadie lo limpia, y entonces el precio seguiria siendo el del plan.
+  if(x.campo==='soundPlan'&&val('entPlan'))set('entPlan','','onEntPlanChange');
+  set(x.campo,x.valor,x.handler);
   if(typeof M.calcTotal==='function')M.calcTotal();
   render();
 }
