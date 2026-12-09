@@ -220,7 +220,7 @@ const USO=(function(){
   return 'cozyla';
 })();
 let M=null, MD=null;                 // ventana y documento del cotizador
-let CLI_LANG='es', CLI_WIN=1, CLI_WARN='', CLI_SUB=0;
+let CLI_LANG='es', CLI_WIN=1, CLI_WARN='', CLI_SUB=0, CLI_SUB2=0;
 
 const WINS=['w1_portada','w2_paquete','w3_venue','w4_catering','w5_decor',
             'w6_entertainment','w7_photo','w8_entregar'];
@@ -424,6 +424,7 @@ function render(){
     :(CLI_WIN===2)?paquete()
     :(CLI_WIN===5)?decoracion()
     :(CLI_WIN===6)?fiesta()
+    :(CLI_WIN===7)?fotos()
     :CATS[CLI_WIN]?categoria(CLI_WIN)
     :'<div class="cli-soon">'+esc(TX('soon'))+'</div>';
   document.getElementById('cli').innerHTML=
@@ -436,7 +437,7 @@ function render(){
         '<button class="cli-cta" id="cta" onclick="next()"></button></div>'
       : '<div class="cli-foot"><button class="cli-back" onclick="ir('+(CLI_WIN-1)+')">'+
         esc(TX('back'))+'</button><div class="cli-read"></div>'+
-        ((CATS[CLI_WIN]||CLI_WIN===5||CLI_WIN===6)?('<button class="cli-cta" onclick="seguir()">'+esc(TX('cta_next'))+'</button>'):'')+
+        ((CATS[CLI_WIN]||CLI_WIN===5||CLI_WIN===6||CLI_WIN===7)?('<button class="cli-cta" onclick="seguir()">'+esc(TX('cta_next'))+'</button>'):'')+
         '</div>');
   foot();
 }
@@ -691,8 +692,16 @@ function comparar(trae,sigRows){
   const nx=sigRows.map(function(f){return f.feature;});
   const pierde=trae.some(function(f){return nx.indexOf(f.feature)<0;});
   if(pierde)return {sube:sigRows.map(texto),titulo:'up_full'};
+  // Sube lo que el nivel de arriba agrega, y tambien lo que MEJORA sin
+  // agregarse: la cobertura de fotos pasa de 2 a 4 horas con la misma
+  // caracteristica marcada, y el salon de 4 a 5 horas de evento. Sin esto la
+  // columna quedaba VACIA justo donde la subida es el argumento de venta.
+  // Se compara el texto ya traducido, sin mayusculas ni espacios de sobra:
+  // "Incluido" e "incluido" son el mismo dato escrito distinto.
+  const plano=function(x){return String(x==null?'':x).trim().toLowerCase();};
   return {sube:sigRows.filter(function(f){
-            return !trae.some(function(t){return t.feature===f.feature;});
+            const a=trae.find(function(t){return t.feature===f.feature;});
+            return !a||plano(texto(a).v)!==plano(texto(f).v);
           }).map(texto), titulo:'up_title'};
 }
 
@@ -1107,6 +1116,122 @@ function elegirFiesta(i){
   // nadie lo limpia, y entonces el precio seguiria siendo el del plan.
   if(x.campo==='soundPlan'&&val('entPlan'))set('entPlan','','onEntPlanChange');
   set(x.campo,x.valor,x.handler);
+  if(typeof M.calcTotal==='function')M.calcTotal();
+  render();
+}
+
+// ── Ventana 7 · Las fotos ─────────────────────────────────────────────────
+// Misma forma que la decoracion — un paquete arriba y partes debajo — pero por
+// una razon distinta. Aqui el paquete NO es "las tres partes en el mismo
+// nivel": `Package_Levels` dice que Essential da cobertura Prestige y un
+// marco, y que Elegant da cobertura Prestige MAS sesion. El nombre del paquete
+// y el nivel de una parte no significan lo mismo, aunque se escriban igual.
+//
+// Y el paquete es el unico camino que trae los impresos y los extras: elegir
+// las partes una por una nunca agrega el marco ni la galeria. Por eso la fila
+// de paquetes se queda, con el resumen de lo que cubre cada uno debajo del
+// nombre — que ademas es lo que la distingue a simple vista de la fila de
+// nivel de abajo.
+const PHOTO_SUBS=[
+  {campo:'photoTier',      sub:'Coverage',    rot:'ph_cov'},
+  {campo:'photoVideo',     sub:'Video',       rot:'ph_vid'},
+  {campo:'photoShootPlan', sub:'Photo Shoot', rot:'ph_shoot'}
+];
+const PH_ROT={'Coverage':'ph_cov','Video':'ph_vid','Photo Shoot':'ph_shoot'};
+
+// Que cubre un paquete, en palabras: sale de Package_Levels por el motor.
+function cubre(bundle){
+  const rows=(typeof M.pkgLevels==='function')?M.pkgLevels('Photo',bundle):[];
+  const out=[];
+  rows.forEach(function(r){
+    const k=PH_ROT[String(r.sub||'')];
+    if(k&&out.indexOf(k)<0)out.push(k);
+  });
+  return out.map(function(k){return TX(k);}).join(' + ');
+}
+
+function filaPaquetes(){
+  const bs=Array.from(MD.querySelectorAll('#photoTierBtns .tier-btn'));
+  const act=String(st().photoPlan||'na');
+  let h='<div class="ct-tiers">';
+  bs.forEach(function(b){
+    const v=nivelDe(b);
+    if(!v||v==='na')return;
+    const c=cubre(v);
+    h+='<button class="ct-t'+(v===act?' on':'')+'" onclick="paqueteFoto(\''+esc(v)+'\')">'+
+       '<span>'+esc(String(b.textContent||'').trim())+'</span>'+
+       (c?('<small>'+esc(c)+'</small>'):'')+'</button>';
+  });
+  return h+'</div>';
+}
+
+// Lo que el paquete trae ademas de las tres partes: impresos y extras. El
+// motor ya los dejo en `state.addons.photo` marcados `included`, con su nombre
+// de catalogo. No se vuelven a buscar aqui.
+function extrasFoto(){
+  const rows=(st().addons&&st().addons.photo)||[];
+  const n=[];
+  rows.forEach(function(r){
+    if(r.included&&r.name&&n.indexOf(r.name)<0)n.push(r.name);
+  });
+  return n.length?TX('ph_also').replace(/\{list\}/g,n.join(', ')):'';
+}
+
+function fotos(){
+  if(!MD.getElementById('photoTier'))
+    return '<div class="cli-soon">'+esc(TX('soon'))+'</div>';
+  const s=PHOTO_SUBS[CLI_SUB2]||PHOTO_SUBS[0];
+  const d=contenidoFeatures({div:'Photo',sub:s.sub,pasos:[{campo:s.campo}]});
+
+  const q=preguntaDe('photo');
+  let h=(q?('<div class="ct-q">'+esc(q)+'</div>'):'')+
+        '<div class="cli-h">'+esc(TX('w7_photo'))+'</div>'+
+        '<div class="cli-sub">'+esc(TX('ct_sub'))+'</div>'+
+        '<div class="ct-step">'+esc(TX('ph_bundle'))+'</div>'+filaPaquetes();
+
+  const ex=extrasFoto();
+  if(ex)h+='<div class="d-quota">'+esc(ex)+'</div>';
+
+  h+='<div class="d-tabs">';
+  PHOTO_SUBS.forEach(function(x,i){
+    const v=String(val(x.campo)||'');
+    h+='<button class="d-tab'+(i===CLI_SUB2?' on':'')+'" onclick="verFoto('+i+')">'+
+       '<span>'+esc(TX(x.rot))+'</span>'+
+       '<small>'+esc(v?nombreDeValor(x.campo,v):'—')+'</small></button>';
+  });
+  h+='</div>';
+
+  h+='<div class="ct-step">'+esc(TX('d_tier'))+'</div>'+fila(s.campo,'nivelFoto')+
+     columnas(d);
+  if(val(s.campo))
+    h+='<div class="d-acc"><div class="d-none" onclick="quitarFoto()">'+
+       esc(TX('d_none'))+'</div></div>';
+  return '<div class="d-win">'+h+'</div>';
+}
+
+function verFoto(i){CLI_SUB2=i;render();}
+// El paquete se aplica con la funcion del modo interno y su propio boton: ahi
+// vive que se limpien las tres partes, que entren los impresos en cero y que
+// se vuelvan a dibujar los add-ons.
+function paqueteFoto(v){
+  const b=Array.from(MD.querySelectorAll('#photoTierBtns .tier-btn'))
+            .find(function(x){return nivelDe(x)===v;});
+  if(b&&typeof M.setPhotoPlan==='function')M.setPhotoPlan(v,b);
+  if(typeof M.calcTotal==='function')M.calcTotal();
+  render();
+}
+// Tocar una parte rompe el paquete: lo hace `releasePlan('photo')` desde el
+// propio handler del cotizador, que ademas devuelve a precio de catalogo lo
+// que el paquete traia en cero.
+function nivelFoto(v){
+  const s=PHOTO_SUBS[CLI_SUB2]||PHOTO_SUBS[0];
+  set(s.campo,v,'onPhotoSubChange');
+  if(typeof M.calcTotal==='function')M.calcTotal();
+  render();
+}
+function quitarFoto(){
+  const s=PHOTO_SUBS[CLI_SUB2]||PHOTO_SUBS[0];
+  set(s.campo,'','onPhotoSubChange');
   if(typeof M.calcTotal==='function')M.calcTotal();
   render();
 }
