@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cardona Hall — Quotation System v101</title>
+<title>Cardona Hall — Quotation System v102</title>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600;700&family=Montserrat:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{--gold:#C9A84C;--gold-light:#E8D5A3;--gold-pale:#FDF8EE;--gold-border:#D4B86A;--black:#0A0A0A;--dark:#1A1A1A;--dark2:#242424;--gray:#5A5A5A;--gray-light:#F5F5F5;--white:#FFFFFF;--red:#8B2020;--red-light:#FDECEA;--green:#1E5C2E;--green-light:#EAF4ED;--blue:#1A3A6B;--orange:#B85C00;--orange-light:#FFF3E0;}
@@ -213,7 +213,7 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
 
 <div class="page">
 <div class="header">
-  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v101</span></div></div>
+  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v102</span></div></div>
   <div class="header-right">
     <div class="cot-box" id="cotNumber">COT-—</div>
     <div class="cot-meta">Created: <span id="createdDate">—</span> &nbsp;·&nbsp; Status: <span class="status-pill" id="statusPill">NEW</span></div>
@@ -4177,7 +4177,15 @@ function decorAddonCountsQuota(a){
 function decorAddonsAvailable(){
   const t=decorAddonTier();
   const ti=DEC_TIER_ORDER.indexOf(t);
-  const ev=String((document.getElementById('eventType')||{}).value||'').trim().toLowerCase();
+  // El filtro de Addon_Catalog.Event_Types cruza por FAMILIA, no por etiqueta.
+  // El <select> guarda en su value la etiqueta visible ("Quinceanera",
+  // "Sweet 16", "Birthday Party") y la familia va en data-internal, que es lo
+  // que el motor deja en state.eventType. Comparar contra el value fallaba por
+  // tres razones a la vez — el acento, el espacio y la etiqueta misma — y
+  // Wedding funcionaba solo por casualidad, porque ahi los tres coinciden.
+  // Consecuencia: en quinceanera no se ofrecian la mesa de zapatos, las copas
+  // ni los numeros iluminados, y en cumpleanos tampoco los numeros.
+  const ev=String(state.eventType||'').trim().toLowerCase();
   return (catalog.addons||[]).filter(function(a){
     if(String(a['Division'])!=='Decor')return false;
     if(!isActive(a['Active']))return false;
@@ -4273,7 +4281,7 @@ function addonsForDivision(division){
     if(!isActive(a['Active']))return false;
     // Filtro por tipo de evento: un Ring Pillow nunca debe aparecer en una
     // quinceanera, ni una Shoe Table en una boda (Addon_Catalog.Event_Types).
-    const ev=String((document.getElementById('eventType')||{}).value||'').trim().toLowerCase();
+    const ev=String(state.eventType||'').trim().toLowerCase();
     const evs=String(a['Event_Types']||'').trim().toLowerCase();
     if(evs&&evs!=='all'&&ev){
       if(!evs.split(',').map(s=>s.trim()).includes(ev))return false;
