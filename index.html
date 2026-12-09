@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cardona Hall — Quotation System v100</title>
+<title>Cardona Hall — Quotation System v101</title>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600;700&family=Montserrat:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{--gold:#C9A84C;--gold-light:#E8D5A3;--gold-pale:#FDF8EE;--gold-border:#D4B86A;--black:#0A0A0A;--dark:#1A1A1A;--dark2:#242424;--gray:#5A5A5A;--gray-light:#F5F5F5;--white:#FFFFFF;--red:#8B2020;--red-light:#FDECEA;--green:#1E5C2E;--green-light:#EAF4ED;--blue:#1A3A6B;--orange:#B85C00;--orange-light:#FFF3E0;}
@@ -213,7 +213,7 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
 
 <div class="page">
 <div class="header">
-  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v100</span></div></div>
+  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v101</span></div></div>
   <div class="header-right">
     <div class="cot-box" id="cotNumber">COT-—</div>
     <div class="cot-meta">Created: <span id="createdDate">—</span> &nbsp;·&nbsp; Status: <span class="status-pill" id="statusPill">NEW</span></div>
@@ -1076,7 +1076,14 @@ window.onload=async()=>{
 window.MOTOR={
   get state(){return state;},
   get catalog(){return catalog;},
-  get listo(){return !!(catalog&&catalog.loaded);}
+  get listo(){return !!(catalog&&catalog.loaded);},
+  // `lastDelivery` es un `let` de este archivo, y un `let` de nivel superior no
+  // se vuelve propiedad de window: desde fuera no se ve. Es justo para esto que
+  // existe esta puerta. Solo lectura: lo que entrega es el COT#, el token de la
+  // propuesta y el nombre, que es lo unico que la pantalla de cliente necesita
+  // DESPUES de guardar — momento en el que `saveQuotation` ya limpio el
+  // formulario y `state.publicToken` ya no existe.
+  get delivery(){return lastDelivery;}
 };
 
 function statusLabel(internal){
