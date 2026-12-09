@@ -1165,14 +1165,28 @@ function filaPaquetes(){
   return h+'</div>';
 }
 
+// El nombre de un add-on de cara al cliente. `catalog.addons` son las filas
+// crudas de Addon_Catalog, asi que `Name_ES` llega sola en cuanto la columna
+// existe — el motor no necesita cambiar. Si falta el espanol se muestra el
+// ingles: decir algo en el idioma equivocado es mejor que no decir nada.
+function nombreAddon(id,respaldo){
+  const a=((M.MOTOR.catalog.addons)||[]).find(function(x){
+    return String(x['Addon_ID'])===String(id);});
+  if(!a)return String(respaldo||'');
+  const es=String(a['Name_ES']||'').trim();
+  return (CLI_LANG==='es'&&es)?es:String(a['Name']||respaldo||'');
+}
+
 // Lo que el paquete trae ademas de las tres partes: impresos y extras. El
-// motor ya los dejo en `state.addons.photo` marcados `included`, con su nombre
-// de catalogo. No se vuelven a buscar aqui.
+// motor ya los dejo en `state.addons.photo` marcados `included`. Aqui solo se
+// traduce el nombre.
 function extrasFoto(){
   const rows=(st().addons&&st().addons.photo)||[];
   const n=[];
   rows.forEach(function(r){
-    if(r.included&&r.name&&n.indexOf(r.name)<0)n.push(r.name);
+    if(!r.included)return;
+    const nom=nombreAddon(r.addonId,r.name);
+    if(nom&&n.indexOf(nom)<0)n.push(nom);
   });
   return n.length?TX('ph_also').replace(/\{list\}/g,n.join(', ')):'';
 }
