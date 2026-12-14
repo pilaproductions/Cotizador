@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Cardona Hall — Client Mode v04</title>
+<title>Cardona Hall — Client Mode v05</title>
 <style>
 /* ──────────────────────────────────────────────────────────────────────────
    MODO CLIENTE — la pantalla de la reunion.
@@ -224,7 +224,7 @@ body{background:var(--black);color:var(--white);overflow:hidden;
 //  build nuevo sin reemplazar el que esta en produccion.
 // ══════════════════════════════════════════════════════════════════════════
 const QS=new URLSearchParams(location.search);
-const CLI_BUILD='c04';
+const CLI_BUILD='c05';
 const MOTOR_SRC=QS.get('motor')||'index.html';
 
 // El sello. Esta pantalla y el cotizador tienen que ir acompasados, asi que
@@ -1405,6 +1405,17 @@ function cubre(bundle){
   return out.map(function(k){return TX(k);}).join(' + ');
 }
 
+// El nombre del paquete de fotos de cara al cliente. Los cuatro niveles se
+// llaman como la escalera de las otras categorias — Essential, Elegant,
+// Prestige, Legacy — pero en fotos no hay escalera: son ejes distintos, uno
+// con sesion y otro con video, y ninguno esta encima del otro. Con nombres de
+// puesto, una cotizacion prestige en todo lo demas hace leer el de fotos como
+// el eslabon debil. El nombre sale de UI_Text; sin la fila queda el del motor.
+function nombrePaquete(v){
+  const t=TX('pk_photo_'+String(v||'').toLowerCase());
+  return (t.charAt(0)==='[')?'':t;
+}
+
 function filaPaquetes(extra){
   const bs=Array.from(MD.querySelectorAll('#photoTierBtns .tier-btn'));
   const act=String(st().photoPlan||'na');
@@ -1412,9 +1423,10 @@ function filaPaquetes(extra){
   bs.forEach(function(b){
     const v=nivelDe(b);
     if(!v||v==='na')return;
-    const c=cubre(v);
+    const nom=nombrePaquete(v);
+    const c=nom?'':cubre(v);
     h+='<button class="ct-t'+(v===act?' on':'')+'" onclick="paqueteFoto(\''+esc(v)+'\')">'+
-       '<span>'+esc(String(b.textContent||'').trim())+'</span>'+
+       '<span>'+esc(nom||String(b.textContent||'').trim())+'</span>'+
        (c?('<small>'+esc(c)+'</small>'):'')+'</button>';
   });
   return h+(extra||'')+'</div>';
@@ -1505,7 +1517,9 @@ function fotos(){
   const q=preguntaDe('photo');
   let h=(q?('<div class="ct-q">'+esc(q)+'</div>'):'')+
         '<div class="cli-h">'+esc(TX('w7_photo'))+'</div>'+
-        '<div class="cli-sub">'+esc(TX('ct_sub'))+'</div>'+
+        // `ct_sub` promete "donde puede subir" y en fotos ya no hay columna
+        // de subida, porque no hay escalera. Subtitulo propio.
+        '<div class="cli-sub">'+esc(TX('ph_sub'))+'</div>'+
         '<div class="ct-step">'+esc(TX('ph_bundle'))+'</div>'+
         filaPaquetes('<div class="d-all d-all-fin" onclick="ajusteFoto()">'+
                      esc(TX(abierto?'ph_close':'ph_tune'))+'</div>');
@@ -1516,14 +1530,12 @@ function fotos(){
     const s=PHOTO_SUBS[CLI_SUB2]||PHOTO_SUBS[0];
     d=contenidoFeatures({div:'Photo',sub:s.sub,pasos:[{campo:s.campo}]});
   }else{
-    // La subida es de paquete a paquete, que es la escalera real de venta.
-    // Y no siempre suma: Elegant trae sesion y Prestige no, asi que ahi la
-    // regla del superconjunto muestra la lista entera en vez de restar.
-    const i=lista.indexOf(act), sig=(i>-1&&i+1<lista.length)?lista[i+1]:'';
-    const trae=rasgosPaquete(act);
-    const cmp=comparar(trae,sig?rasgosPaquete(sig):[]);
-    d={trae:trae.map(texto), sube:cmp.sube, titulo:cmp.titulo,
-       sigNombre:sig, nota:''};
+    // Aqui no hay siguiente: los paquetes de fotos son ejes, no escalones.
+    // Una columna de "lo que suma el siguiente" entre sesion y video no dice
+    // nada — por eso la regla del superconjunto volcaba la lista entera. El
+    // eje de cada paquete ya se lee en su propio boton.
+    d={trae:rasgosPaquete(act).map(texto), sube:[], titulo:'',
+       sigNombre:'', nota:''};
   }
   h+=columnas(d)+extrasSimples('photo');
   return '<div class="d-win">'+h+'</div>';
