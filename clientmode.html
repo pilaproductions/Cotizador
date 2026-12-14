@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Cardona Hall — Client Mode v03</title>
+<title>Cardona Hall — Client Mode v04</title>
 <style>
 /* ──────────────────────────────────────────────────────────────────────────
    MODO CLIENTE — la pantalla de la reunion.
@@ -224,7 +224,7 @@ body{background:var(--black);color:var(--white);overflow:hidden;
 //  build nuevo sin reemplazar el que esta en produccion.
 // ══════════════════════════════════════════════════════════════════════════
 const QS=new URLSearchParams(location.search);
-const CLI_BUILD='c03';
+const CLI_BUILD='c04';
 const MOTOR_SRC=QS.get('motor')||'index.html';
 
 // El sello. Esta pantalla y el cotizador tienen que ir acompasados, asi que
@@ -386,6 +386,63 @@ function reglas(){
     const t=TX('rule_'+String(b.key||''));
     return (t.charAt(0)==='[')?String(b.msg||''):t;
   });
+}
+
+// ── La compuerta ──────────────────────────────────────────────────────────
+// `reglas()` dice QUE falta, pero no DONDE se arregla, y la banda las mostraba
+// todas desde la ventana 2: al cliente que apenas va en el salon se le avisaba
+// de la comida. Peor, nada lo frenaba — caminaba hasta el final para encontrar
+// el boton apagado y devolverse cuatro ventanas.
+//
+// Que ventana arregla cada regla es un dato de ESTA pantalla, no del negocio:
+// las reglas y sus textos siguen viviendo en la DB. Lo que no este en el mapa
+// cae en la entrega, que es la red: alli se muestra TODO lo que quede, para
+// que una regla nueva en Business_Rules nunca pase de largo sin avisar.
+const PUERTA={guest_cap:1, venue_required:3, venue_range:3, catering_min:4,
+              decor_legacy_price:5, fundamental:7, quote:8};
+
+function esSi(x){return String(x==null?'':x).trim().toUpperCase()==='Y';}
+
+// El salon obligatorio no es una regla del motor: es de la DB y por ahora solo
+// la lee esta pantalla. Sin la fila en Business_Rules no cambia nada.
+function salonFalta(){
+  const g=(M.MOTOR.catalog.businessRules||{})['quote']||{};
+  if(!esSi(g.venue_required)||st().isExternalEvent)return false;
+  const v=val('venueTier');
+  return !v||v==='na';
+}
+
+// `saturday_min` es UNA regla con dos exigencias que se cumplen en ventanas
+// distintas. Frenarla entera en la comida dejaria el sonido fuera de alcance.
+function sabadoFalta(parte){
+  const r=(M.MOTOR.catalog.businessRules||{})['saturday_min']||{};
+  if(st().dayOfWeek!=='Saturday'||st().isExternalEvent)return false;
+  if(parte==='comida'&&esSi(r.catering_required)){
+    const l=val('cateringLine');
+    return !l||l==='na';
+  }
+  if(parte==='fiesta'&&esSi(r.entertainment_required)){
+    try{ return !M.minEntSatisfied(); }catch(e){ return false; }
+  }
+  return false;
+}
+
+// Los avisos que le corresponden a esta ventana. Vacio = deja pasar.
+function puerta(n){
+  const av=[];
+  if((n===3||n===8)&&salonFalta())av.push(TX('rule_venue_required'));
+  if((n===4||n===8)&&sabadoFalta('comida'))av.push(TX('rule_saturday_min'));
+  if((n===6||n===8)&&sabadoFalta('fiesta'))av.push(TX('rule_saturday_min'));
+  let v;
+  try{ v=M.validateQuote(); }catch(e){ v=null; }
+  ((v&&v.blocks)?v.blocks:[]).forEach(function(b){
+    const k=String(b.key||'');
+    if(k==='saturday_min')return;              // repartida arriba
+    if(n!==8&&(PUERTA[k]||8)!==n)return;       // la entrega recoge todo
+    const t=TX('rule_'+k);
+    av.push((t.charAt(0)==='[')?String(b.msg||''):t);
+  });
+  return av.filter(function(x,i){return x&&av.indexOf(x)===i;});
 }
 
 // La fecha pasada tambien es del cotizador, no de aqui.
@@ -626,7 +683,7 @@ function bandaReglas(){
   // vacia. Esos avisos son del formulario nuevo, no de lo que se acaba de
   // entregar, y en la pantalla del QR se leerian como un problema.
   if(CLI_WIN===8&&GUARDADA)return '';
-  const r=reglas();
+  const r=puerta(CLI_WIN);
   if(fechaPasada())r.unshift(TX('rule_past_date'));
   if(!r.length)return '';
   return '<div class="cli-rules">'+r.map(function(x){
@@ -1546,7 +1603,7 @@ function resumen(){
 
 function entregar(){
   if(GUARDADA)return entregada();
-  const f=faltan(), r=reglas();
+  const f=faltan(), r=puerta(8);
   let h='<div class="cli-h">'+esc(TX('w8_title'))+'</div>'+
         '<div class="cli-sub">'+esc(TX('w8_sub'))+'</div>'+
         '<div class="rs">'+resumen().map(function(x){
@@ -1589,7 +1646,7 @@ function pintarQr(){
 
 async function guardarEntregar(){
   if(GUARDANDO||GUARDADA)return;
-  if(faltan().length||reglas().length)return;
+  if(faltan().length||puerta(8).length)return;
   GUARDANDO=true; CLI_WARN=''; render();
   try{ if(typeof M.saveQuotation==='function')await M.saveQuotation(); }
   catch(e){}
@@ -1603,7 +1660,11 @@ async function guardarEntregar(){
 }
 
 function idioma(l){CLI_LANG=(l==='en')?'en':'es';render();}
-function seguir(){CLI_WARN='';CLI_WIN=Math.min(WINS.length,CLI_WIN+1);render();}
+function seguir(){
+  const av=puerta(CLI_WIN);
+  if(av.length){CLI_WARN=av[0];render();return;}
+  CLI_WARN='';CLI_WIN=Math.min(WINS.length,CLI_WIN+1);render();
+}
 function next(){if(faltan().length)return;CLI_WARN='';CLI_WIN=Math.min(WINS.length,CLI_WIN+1);render();}
 // Solo hacia atras, o a una ventana ya recorrida. Avanzar se hace eligiendo,
 // no saltando: una ventana adelantada dejaria sin decidir la de atras.
