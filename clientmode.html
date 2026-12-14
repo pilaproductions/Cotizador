@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Cardona Hall — Client Mode v02</title>
+<title>Cardona Hall — Client Mode v03</title>
 <style>
 /* ──────────────────────────────────────────────────────────────────────────
    MODO CLIENTE — la pantalla de la reunion.
@@ -115,7 +115,13 @@ body{background:var(--black);color:var(--white);overflow:hidden;
 .d-all{font-size:18px;color:var(--gold-light);cursor:pointer;
      border:1px solid var(--field-line);padding:13px 26px;display:inline-block}
 .d-acc{display:flex;align-items:center;gap:28px;flex-wrap:wrap;margin-top:24px}
+/* Lo que ya lleva y lo que puede agregar son dos cosas, y pegadas se leian
+   como una sola lista larga. */
+.ex-sec{margin-top:42px;padding-top:30px;border-top:1px solid var(--field-line)}
 .ex-wrap{display:flex;flex-wrap:wrap;gap:12px;max-width:1620px}
+/* El enlace de ajuste se alinea al final de la fila de paquetes. */
+.ct-tiers-fin{align-items:stretch}
+.d-all-fin{margin-left:auto;align-self:center}
 .ex{padding:11px 22px;background:var(--field);color:#C8C8C8;cursor:pointer;
      border:1px solid var(--field-line);font-family:inherit;font-size:18px;
      display:flex;flex-direction:column;align-items:flex-start;gap:3px;text-align:left}
@@ -218,7 +224,7 @@ body{background:var(--black);color:var(--white);overflow:hidden;
 //  build nuevo sin reemplazar el que esta en produccion.
 // ══════════════════════════════════════════════════════════════════════════
 const QS=new URLSearchParams(location.search);
-const CLI_BUILD='c02';
+const CLI_BUILD='c03';
 const MOTOR_SRC=QS.get('motor')||'index.html';
 
 // El sello. Esta pantalla y el cotizador tienen que ir acompasados, asi que
@@ -1089,7 +1095,8 @@ function extrasDecor(){
   });
   lista.sort(function(a,b){return rango(a)-rango(b);});
   if(!lista.length)return '';
-  let h='<div class="ct-step">'+esc(TX('ex_title'))+'</div><div class="ex-wrap">';
+  let h='<div class="ex-sec"><div class="ct-step">'+esc(TX('ex_title'))+
+        '</div><div class="ex-wrap">';
   lista.forEach(function(a){
     const id=String(a['Addon_ID']);
     const fila=(typeof M.addonRowFor==='function')?M.addonRowFor('decor',id):'';
@@ -1103,7 +1110,7 @@ function extrasDecor(){
        (e?('<small class="ex-'+esc(e)+'">'+esc(TX('ex_'+e))+'</small>'):'')+
        '</button>';
   });
-  return h+'</div>';
+  return h+'</div></div>';
 }
 
 // Tocar agrega o quita, con las funciones del cotizador. `addAddonById` arma
@@ -1160,7 +1167,8 @@ function extrasSimples(div){
     const ra=filaDe(a['Addon_ID']), rb=filaDe(b['Addon_ID']);
     return ((rb&&rb.included)?1:0)-((ra&&ra.included)?1:0);
   });
-  let h='<div class="ct-step">'+esc(TX('ex_title'))+'</div><div class="ex-wrap">';
+  let h='<div class="ex-sec"><div class="ct-step">'+esc(TX('ex_title'))+
+        '</div><div class="ex-wrap">';
   orden.forEach(function(a){
     const id=String(a['Addon_ID']);
     const r=filaDe(id);
@@ -1173,7 +1181,7 @@ function extrasSimples(div){
        (e?('<small class="ex-'+esc(e)+'">'+esc(TX('ex_'+e))+'</small>'):'')+
        '</button>';
   });
-  return h+'</div>';
+  return h+'</div></div>';
 }
 
 function tocarSimple(div,id){
@@ -1340,10 +1348,10 @@ function cubre(bundle){
   return out.map(function(k){return TX(k);}).join(' + ');
 }
 
-function filaPaquetes(){
+function filaPaquetes(extra){
   const bs=Array.from(MD.querySelectorAll('#photoTierBtns .tier-btn'));
   const act=String(st().photoPlan||'na');
-  let h='<div class="ct-tiers">';
+  let h='<div class="ct-tiers ct-tiers-fin">';
   bs.forEach(function(b){
     const v=nivelDe(b);
     if(!v||v==='na')return;
@@ -1352,7 +1360,7 @@ function filaPaquetes(){
        '<span>'+esc(String(b.textContent||'').trim())+'</span>'+
        (c?('<small>'+esc(c)+'</small>'):'')+'</button>';
   });
-  return h+'</div>';
+  return h+(extra||'')+'</div>';
 }
 
 // El nombre de un add-on de cara al cliente. `catalog.addons` son las filas
@@ -1441,9 +1449,9 @@ function fotos(){
   let h=(q?('<div class="ct-q">'+esc(q)+'</div>'):'')+
         '<div class="cli-h">'+esc(TX('w7_photo'))+'</div>'+
         '<div class="cli-sub">'+esc(TX('ct_sub'))+'</div>'+
-        '<div class="ct-step">'+esc(TX('ph_bundle'))+'</div>'+filaPaquetes()+
-        '<div class="d-acc"><div class="d-all" onclick="ajusteFoto()">'+
-        esc(TX(abierto?'ph_close':'ph_tune'))+'</div></div>';
+        '<div class="ct-step">'+esc(TX('ph_bundle'))+'</div>'+
+        filaPaquetes('<div class="d-all d-all-fin" onclick="ajusteFoto()">'+
+                     esc(TX(abierto?'ph_close':'ph_tune'))+'</div>');
 
   let d;
   if(abierto){
