@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cardona Hall — Quotation System v103</title>
+<title>Cardona Hall — Quotation System v105</title>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600;700&family=Montserrat:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{--gold:#C9A84C;--gold-light:#E8D5A3;--gold-pale:#FDF8EE;--gold-border:#D4B86A;--black:#0A0A0A;--dark:#1A1A1A;--dark2:#242424;--gray:#5A5A5A;--gray-light:#F5F5F5;--white:#FFFFFF;--red:#8B2020;--red-light:#FDECEA;--green:#1E5C2E;--green-light:#EAF4ED;--blue:#1A3A6B;--orange:#B85C00;--orange-light:#FFF3E0;}
@@ -213,7 +213,7 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
 
 <div class="page">
 <div class="header">
-  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v103</span></div></div>
+  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v105</span></div></div>
   <div class="header-right">
     <div class="cot-box" id="cotNumber">COT-—</div>
     <div class="cot-meta">Created: <span id="createdDate">—</span> &nbsp;·&nbsp; Status: <span class="status-pill" id="statusPill">NEW</span></div>
@@ -589,12 +589,55 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
 <script>
 const SCRIPT_URL='https://script.google.com/macros/s/AKfycbyUAKZyuX8xcdSTXNkJoagPlaW4fumRWnrDuuARiMntpS76sx_6I-6TYxUpjkhjVIADAQ/exec';
 
+// ── La base de datos no puede colgar el arranque ───────────────────────────
+// `fetch` NO tiene timeout propio. Si Apps Script no contesta, el `await` que
+// lo espera no termina nunca, y el velo de "Connecting to database..." se
+// queda puesto para siempre: la pantalla parece viva y no lo esta.
+//
+// Y el arranque sale con 16 peticiones al MISMO despliegue: 15 catalogos mas
+// Quotations. Apps Script atiende las de un despliegue en fila, asi que la
+// cola se desborda y alguna se queda sin respuesta. Por eso van de a cuatro,
+// cada una con corte a los 25 segundos y un reintento.
+//
+// La llamada unica al catalogo sigue pendiente y es el arreglo de fondo; esto
+// es lo que hace que, cuando falle, se sepa en vez de quedarse mirando.
+const DB_TIMEOUT_MS=25000, DB_LOTE=4;
+const DB_ESENCIALES=['Service_Catalog','Business_Rules','Packages','Package_Levels',
+  'Package_Features','Package_Includes','Package_Labels','Addon_Catalog','Catering_Tiers',
+  'Catering_Quantities','Catering_Ranges','Catering_Config','Color_Catalog'];
+
+async function dbFetch(url,ms){
+  const ctl=new AbortController();
+  const t=setTimeout(function(){ctl.abort();},ms||DB_TIMEOUT_MS);
+  try{ const r=await fetch(url,{signal:ctl.signal}); return await r.json(); }
+  finally{ clearTimeout(t); }
+}
+
+// Sin catalogo NO se cotiza. Un Service_Catalog vacio pondria todo en $0 y
+// nadie lo notaria hasta ver el total; una lista de cotizaciones vacia haria
+// que el COT# arrancara otra vez en 001 y pisara una cotizacion existente.
+// Antes de esto el arranque seguia igual con la base a medias.
+function dbDown(faltan){
+  const m=document.getElementById('loadingMsg');
+  if(!m){alert('No se pudo cargar la base de datos. Recargue la pagina.');return;}
+  m.innerHTML='<div style="font-size:15px;font-weight:700;margin-bottom:10px">'+
+    'No se pudo cargar la base de datos</div><div style="font-size:12px;line-height:1.7;'+
+    'max-width:380px;text-align:left">'+
+    ((faltan&&faltan.length)?('<b>No respondieron:</b> '+faltan.join(', ')+'<br><br>'):'')+
+    'Google Apps Script atiende una peticion a la vez por despliegue. Si estaba '+
+    'ocupado, vuelva a cargar.<br><br><b>No se cotiza con la base a medias:</b> '+
+    'con el catalogo incompleto los precios saldrian en cero.'+
+    '</div><button onclick="location.reload()" style="margin-top:16px;padding:9px 20px;'+
+    'font-size:12px;cursor:pointer;font-family:inherit">Volver a cargar</button>';
+}
+
 // ── CATALOG LOADER (Q3-T1) ─────────────────────────────────
 // Loads pricing + rules from Sheets and rebuilds the in-memory price
 // structures the calc functions expect. Prices are NO LONGER hardcoded —
 // they come from Service_Catalog / Catering_Tiers / Business_Rules.
 const catalog={
   loaded:false,
+  failed:[],         // hojas que no respondieron en el arranque
   service:{},        // Service_ID -> {price, discountPct, active, tier, division, modifier}
   businessRules:{},  // group -> {key -> value}
   addons:[],         // array of addon rows
@@ -611,19 +654,37 @@ const catalog={
 
 async function loadCatalogs(){
   if(catalog.loaded)return catalog;
+  catalog.failed=[];
   const get=async(sheet)=>{
-    try{
-      const r=await fetch(SCRIPT_URL+'?sheet='+encodeURIComponent(sheet)+'&nocache='+Date.now());
-      const d=await r.json();
-      return Array.isArray(d)?d:[];
-    }catch(e){return [];}
+    for(let i=0;i<2;i++){
+      try{
+        const d=await dbFetch(SCRIPT_URL+'?sheet='+encodeURIComponent(sheet)+'&nocache='+Date.now());
+        if(Array.isArray(d))return d;
+      }catch(e){}
+      if(i===0)await new Promise(function(r){setTimeout(r,700);});
+    }
+    catalog.failed.push(sheet);
+    return [];
   };
-  const [svc,rules,addons,catTiers,pkgInc,pkgs,pkgLvl,pkgFeat,catQty,catRng,catCfg,colors,pkgLabels,uiText,seqRows]=await Promise.all([
-    get('Service_Catalog'), get('Business_Rules'), get('Addon_Catalog'), get('Catering_Tiers'), get('Package_Includes'),
-    get('Packages'), get('Package_Levels'), get('Package_Features'),
-    get('Catering_Quantities'), get('Catering_Ranges'), get('Catering_Config'),
-    get('Color_Catalog'), get('Package_Labels'), get('UI_Text'), get('Sequence')
-  ]);
+  const HOJAS=['Service_Catalog','Business_Rules','Addon_Catalog','Catering_Tiers','Package_Includes',
+               'Packages','Package_Levels','Package_Features','Catering_Quantities','Catering_Ranges',
+               'Catering_Config','Color_Catalog','Package_Labels','UI_Text','Sequence'];
+  const hoja={};
+  const aviso=document.getElementById('loadingMsg');
+  for(let i=0;i<HOJAS.length;i+=DB_LOTE){
+    const lote=HOJAS.slice(i,i+DB_LOTE);
+    if(aviso)aviso.textContent='Cargando la base '+Math.min(i+lote.length,HOJAS.length)+
+                               ' de '+HOJAS.length+'…';
+    const vals=await Promise.all(lote.map(get));
+    lote.forEach(function(n,k){hoja[n]=vals[k];});
+  }
+  if(aviso)aviso.textContent='Cargando las cotizaciones…';
+  const svc=hoja['Service_Catalog'], rules=hoja['Business_Rules'], addons=hoja['Addon_Catalog'],
+        catTiers=hoja['Catering_Tiers'], pkgInc=hoja['Package_Includes'], pkgs=hoja['Packages'],
+        pkgLvl=hoja['Package_Levels'], pkgFeat=hoja['Package_Features'],
+        catQty=hoja['Catering_Quantities'], catRng=hoja['Catering_Ranges'],
+        catCfg=hoja['Catering_Config'], colors=hoja['Color_Catalog'],
+        pkgLabels=hoja['Package_Labels'], uiText=hoja['UI_Text'], seqRows=hoja['Sequence'];
   // La secuencia de momentos. El cotizador no la usa para cotizar; la lee para
   // que la pantalla de la reunion pueda mostrar la pregunta de cada categoria,
   // que vive en la columna Ask de esa hoja. Si no llega, la pregunta no se
@@ -1035,6 +1096,11 @@ window.onload=async()=>{
   document.getElementById('createdDate').textContent=new Date().toLocaleDateString('en-US');
   showLoading('Connecting to database...');
   await loadCatalogs();
+  // Freno 1: el catalogo. Lo que falla aqui decide si se puede cotizar o no.
+  const graves=(catalog.failed||[]).filter(function(h){return DB_ESENCIALES.indexOf(h)>-1;});
+  if(graves.length||!Object.keys(catalog.service||{}).length){
+    dbDown(graves.length?graves:['Service_Catalog']); return;
+  }
   populateDynamicPrices();
   populateEventTypes();
   renderPhotoBundleBar();
@@ -1049,6 +1115,13 @@ window.onload=async()=>{
   renderAddons('decor');
   renderAddons('catering');
   await loadAllQuotations();
+  // Freno 2: la lista de cotizaciones. Sin ella el COT# arranca en 001 otra vez
+  // y el siguiente guardado pisa una cotizacion que ya existe.
+  if(!state.quotationsLoaded){ dbDown(['Quotations']); return; }
+  // UI_Text y Sequence no detienen nada: son de la pantalla de cliente y de la
+  // propuesta. Pero se avisa, porque sin ellas esas dos se ven incompletas.
+  if((catalog.failed||[]).length)
+    showToast('No cargaron: '+catalog.failed.join(', ')+'. El cotizador funciona.','warn');
   updateReserveButton();
   await generateCotNumber();
   hideLoading();
@@ -2829,9 +2902,10 @@ async function loadAllQuotations(){
     // Explicito: el backend ya no tiene hoja por default. Una URL sin ?sheet
     // devuelve [] a proposito, para que abrirla pelada no entregue la lista
     // de clientes con telefonos y precios.
-    const res=await fetch(SCRIPT_URL+'?sheet=Quotations&nocache='+Date.now());
-    const data=await res.json();
-    state.allQuotations=Array.isArray(data)?data:[];
+    const data=await dbFetch(SCRIPT_URL+'?sheet=Quotations&nocache='+Date.now());
+    if(!Array.isArray(data))throw new Error('respuesta no es lista');
+    state.allQuotations=data;
+    state.quotationsLoaded=true;
     // B2: only CARDONA HALL reservations block calendar dates (restriction is by
     // salon). External reservations are saved but never block a date.
     state.reservedDates=state.allQuotations.filter(q=>{
@@ -2840,7 +2914,8 @@ async function loadAllQuotations(){
       const isCH = loc==='Cardona Hall' || (loc==='' && q['Venue Tier']!=='EXTERNAL'); // fallback for old quotes
       return st==='reserved' && isCH;
     }).map(q=>formatDateOnly(q['Event Date']));
-  }catch(e){state.allQuotations=[];state.reservedDates=[];showToast('Could not connect to database','warn');}
+  }catch(e){state.allQuotations=[];state.reservedDates=[];state.quotationsLoaded=false;
+    showToast('Could not connect to database','warn');}
 }
 
 async function generateCotNumber(){
@@ -3686,7 +3761,35 @@ function onEntPlanChange(){
     soundSel.value='';
     soundSel.disabled=false;
   }
+  const sueltos=releaseEntAddons();
+  if(sueltos)showToast('Se quitaron '+sueltos+' extra'+(sueltos>1?'s':'')+
+                       ' que este plan ya incluye','info');
   updateEntDiscounts();renderAddons('entertainment');calcTotal();
+}
+
+// Al cambiar de plan, los extras que el plan NUEVO ya trae incluidos dejan de
+// ofrecerse — eso ya lo decide Addon_Catalog.Applies_To_Tiers — pero su
+// renglon seguia en la cotizacion y se seguia cobrando. Elegir Maestro de
+// ceremonias con Essential y subir a Legacy dejaba $600 encima de un plan que
+// ya lo trae.
+//
+// Decor y Photo sueltan sus add-ons al cambiar de plan. Esto hace lo mismo
+// para Entertainment, pero mas fino: NO suelta todo, solo lo que el nivel
+// nuevo ya no ofrece. El photobooth, que se vende en todos los niveles, se
+// queda — soltarlo le quitaria al cliente algo que acaba de pedir.
+//
+// Se avisa en pantalla: quitar dinero en silencio es tan malo como cobrarlo
+// en silencio. James, 8 dic 2026.
+function releaseEntAddons(){
+  const ok={};
+  addonsForDivision('entertainment').forEach(function(a){ok[String(a['Addon_ID'])]=1;});
+  const lista=state.addons.entertainment||[];
+  const antes=lista.length;
+  // Un renglon sin add-on elegido todavia no es nada: no se toca.
+  state.addons.entertainment=lista.filter(function(r){
+    return !r.addonId||ok[String(r.addonId)];
+  });
+  return antes-state.addons.entertainment.length;
 }
 
 function updateEntDiscounts(){
