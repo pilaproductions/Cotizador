@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Cardona Hall — Client Mode v01</title>
+<title>Cardona Hall — Client Mode v02</title>
 <style>
 /* ──────────────────────────────────────────────────────────────────────────
    MODO CLIENTE — la pantalla de la reunion.
@@ -218,7 +218,7 @@ body{background:var(--black);color:var(--white);overflow:hidden;
 //  build nuevo sin reemplazar el que esta en produccion.
 // ══════════════════════════════════════════════════════════════════════════
 const QS=new URLSearchParams(location.search);
-const CLI_BUILD='c01';
+const CLI_BUILD='c02';
 const MOTOR_SRC=QS.get('motor')||'index.html';
 
 // El sello. Esta pantalla y el cotizador tienen que ir acompasados, asi que
@@ -256,7 +256,7 @@ const USO=(function(){
   return 'cozyla';
 })();
 let M=null, MD=null;                 // ventana y documento del cotizador
-let CLI_LANG='es', CLI_WIN=1, CLI_WARN='', CLI_SUB=0, CLI_SUB2=0;
+let CLI_LANG='es', CLI_WIN=1, CLI_WARN='', CLI_SUB=0, CLI_SUB2=0, CLI_AJUSTE=false;
 
 const WINS=['w1_portada','w2_paquete','w3_venue','w4_catering','w5_decor',
             'w6_entertainment','w7_photo','w8_entregar'];
@@ -716,7 +716,7 @@ function rasgos(div,sub,tier){
   return ((M.MOTOR.catalog.packageFeatures||{})[k]||[]).filter(function(f){return f.show;});
 }
 function texto(f){
-  const n=(CLI_LANG==='es'&&f.featureEs)?f.featureEs:f.feature;
+  const n=(CLI_LANG==='es'&&f.featureEs)?f.featureEs:(f._en||f.feature);
   const v=(CLI_LANG==='es'&&f.valueEs)?f.valueEs:f.value;
   return {n:n,v:v};
 }
@@ -1367,34 +1367,104 @@ function nombreAddon(id,respaldo){
   return (CLI_LANG==='es'&&es)?es:String(a['Name']||respaldo||'');
 }
 
-function fotos(){
-  if(!MD.getElementById('photoTier'))
-    return '<div class="cli-soon">'+esc(TX('soon'))+'</div>';
+// Lo que trae un paquete, entero: la union de las caracteristicas de las
+// partes que Package_Levels le asigna, cada una en su nivel. Esa lista no
+// existia en ningun lado — habia que entrar parte por parte y armarla de
+// cabeza —, y es justo la que la familia reconoce: "esto es lo que me llevo".
+function rasgosPaquete(b){
+  const rows=(typeof M.pkgLevels==='function')?M.pkgLevels('Photo',b):[];
+  const out=[], visto={};
+  rows.forEach(function(r){
+    const sub=String(r.sub||''), tier=String(r.value||'');
+    if(!PH_ROT[sub]||!tier)return;
+    rasgos('Photo',sub,tier).filter(function(f){return f.included;}).forEach(function(f){
+      const n=(CLI_LANG==='es'&&f.featureEs)?f.featureEs:f.feature;
+      const v=(CLI_LANG==='es'&&f.valueEs)?f.valueEs:f.value;
+      const k=n+'\u0001'+v;
+      if(visto[k])return;
+      visto[k]=1;
+      // La llave para comparar lleva la parte adentro: "Entrega" y "Segunda
+      // locacion" existen con el mismo nombre en Cobertura y en Video, y sin
+      // la parte el resto las tomaria por una sola.
+      out.push({feature:sub+'\u0001'+f.feature, featureEs:f.featureEs, _en:f.feature,
+                _sub:sub, value:f.value, valueEs:f.valueEs});
+    });
+  });
+  // Y si un mismo nombre quedo dos veces con valores distintos, se dice de
+  // que parte es cada uno: "Entrega" dos veces sin apellido no se entiende.
+  const cuenta={};
+  out.forEach(function(f){cuenta[f._en]=(cuenta[f._en]||0)+1;});
+  out.forEach(function(f){
+    if(cuenta[f._en]<2)return;
+    const p=TX(PH_ROT[f._sub]||'');
+    if(p.charAt(0)==='[')return;
+    if(f.featureEs)f.featureEs=p+' · '+f.featureEs;
+    f._en=p+' · '+f._en;
+  });
+  return out;
+}
+
+function paquetesFoto(){
+  return Array.from(MD.querySelectorAll('#photoTierBtns .tier-btn'))
+    .map(nivelDe).filter(function(v){return v&&v!=='na';});
+}
+
+// Las tres partes, solo cuando hacen falta.
+function partesFoto(){
   const s=PHOTO_SUBS[CLI_SUB2]||PHOTO_SUBS[0];
-  const d=contenidoFeatures({div:'Photo',sub:s.sub,pasos:[{campo:s.campo}]});
-
-  const q=preguntaDe('photo');
-  let h=(q?('<div class="ct-q">'+esc(q)+'</div>'):'')+
-        '<div class="cli-h">'+esc(TX('w7_photo'))+'</div>'+
-        '<div class="cli-sub">'+esc(TX('ct_sub'))+'</div>'+
-        '<div class="ct-step">'+esc(TX('ph_bundle'))+'</div>'+filaPaquetes();
-
-  h+='<div class="d-tabs">';
+  let h='<div class="d-tabs">';
   PHOTO_SUBS.forEach(function(x,i){
     const v=String(val(x.campo)||'');
     h+='<button class="d-tab'+(i===CLI_SUB2?' on':'')+'" onclick="verFoto('+i+')">'+
        '<span>'+esc(TX(x.rot))+'</span>'+
        '<small>'+esc(v?nombreDeValor(x.campo,v):'—')+'</small></button>';
   });
-  h+='</div>';
-
-  h+='<div class="ct-step">'+esc(TX('d_tier'))+'</div>'+fila(s.campo,'nivelFoto')+
-     columnas(d)+extrasSimples('photo');
+  h+='</div><div class="ct-step">'+esc(TX('d_tier'))+'</div>'+fila(s.campo,'nivelFoto');
   if(val(s.campo))
     h+='<div class="d-acc"><div class="d-none" onclick="quitarFoto()">'+
        esc(TX('d_none'))+'</div></div>';
+  return h;
+}
+
+function fotos(){
+  if(!MD.getElementById('photoTier'))
+    return '<div class="cli-soon">'+esc(TX('soon'))+'</div>';
+  const lista=paquetesFoto();
+  const act=String(st().photoPlan||'na');
+  // Sin paquete no hay lista de paquete que mostrar: o todavia no eligio, o
+  // subio una parte suelta y el motor solto el plan. En los dos casos manda
+  // la vista por partes.
+  const aMano=(act==='na');
+  const abierto=aMano||CLI_AJUSTE;
+
+  const q=preguntaDe('photo');
+  let h=(q?('<div class="ct-q">'+esc(q)+'</div>'):'')+
+        '<div class="cli-h">'+esc(TX('w7_photo'))+'</div>'+
+        '<div class="cli-sub">'+esc(TX('ct_sub'))+'</div>'+
+        '<div class="ct-step">'+esc(TX('ph_bundle'))+'</div>'+filaPaquetes()+
+        '<div class="d-acc"><div class="d-all" onclick="ajusteFoto()">'+
+        esc(TX(abierto?'ph_close':'ph_tune'))+'</div></div>';
+
+  let d;
+  if(abierto){
+    h+=partesFoto();
+    const s=PHOTO_SUBS[CLI_SUB2]||PHOTO_SUBS[0];
+    d=contenidoFeatures({div:'Photo',sub:s.sub,pasos:[{campo:s.campo}]});
+  }else{
+    // La subida es de paquete a paquete, que es la escalera real de venta.
+    // Y no siempre suma: Elegant trae sesion y Prestige no, asi que ahi la
+    // regla del superconjunto muestra la lista entera en vez de restar.
+    const i=lista.indexOf(act), sig=(i>-1&&i+1<lista.length)?lista[i+1]:'';
+    const trae=rasgosPaquete(act);
+    const cmp=comparar(trae,sig?rasgosPaquete(sig):[]);
+    d={trae:trae.map(texto), sube:cmp.sube, titulo:cmp.titulo,
+       sigNombre:sig, nota:''};
+  }
+  h+=columnas(d)+extrasSimples('photo');
   return '<div class="d-win">'+h+'</div>';
 }
+
+function ajusteFoto(){CLI_AJUSTE=!CLI_AJUSTE;render();}
 
 function verFoto(i){CLI_SUB2=i;render();}
 // El paquete se aplica con la funcion del modo interno y su propio boton: ahi
@@ -1404,6 +1474,7 @@ function paqueteFoto(v){
   const b=Array.from(MD.querySelectorAll('#photoTierBtns .tier-btn'))
             .find(function(x){return nivelDe(x)===v;});
   if(b&&typeof M.setPhotoPlan==='function')M.setPhotoPlan(v,b);
+  CLI_AJUSTE=false;
   if(typeof M.calcTotal==='function')M.calcTotal();
   render();
 }
