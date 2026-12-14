@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Cardona Hall</title>
+<title>Cardona Hall — Client Mode v01</title>
 <style>
 /* ──────────────────────────────────────────────────────────────────────────
    MODO CLIENTE — la pantalla de la reunion.
@@ -83,6 +83,8 @@ body{background:var(--black);color:var(--white);overflow:hidden;
 .cli-foot{flex:0 0 auto;padding:28px 40px;border-top:1px solid var(--line);
      display:flex;align-items:center;justify-content:space-between;gap:32px}
 .cli-read{font-size:22px;color:#C8C8C8;line-height:1.5;max-width:60%}
+.cli-build{position:fixed;right:10px;bottom:6px;font-size:11px;letter-spacing:1.4px;
+     color:#4A4A4A;pointer-events:none;z-index:5;font-family:inherit}
 .cli-cta{height:64px;padding:0 54px;font-size:21px;letter-spacing:3px;
      background:var(--gold);color:var(--black);border:none;cursor:pointer;
      font-family:inherit;text-transform:uppercase}
@@ -216,7 +218,22 @@ body{background:var(--black);color:var(--white);overflow:hidden;
 //  build nuevo sin reemplazar el que esta en produccion.
 // ══════════════════════════════════════════════════════════════════════════
 const QS=new URLSearchParams(location.search);
+const CLI_BUILD='c01';
 const MOTOR_SRC=QS.get('motor')||'index.html';
+
+// El sello. Esta pantalla y el cotizador tienen que ir acompasados, asi que
+// saber una sola de las dos versiones no sirve de nada: se muestran juntas.
+// La del motor se lee de su propio #buildTag, que es el que el modo interno ya
+// pinta, para que no haya dos sitios donde cambiarla.
+function sello(){
+  let m='';
+  try{ const t=MD&&MD.getElementById('buildTag'); m=t?String(t.textContent||'').trim():''; }
+  catch(e){}
+  let e=document.getElementById('cliBuild');
+  if(!e){ e=document.createElement('div'); e.id='cliBuild'; e.className='cli-build';
+          document.body.appendChild(e); }
+  e.textContent=CLI_BUILD+(m?(' / '+m):'');
+}
 // cozyla (por defecto) | tablet | cliente. Un valor que no sea ninguno de los
 // tres cae a cozyla: antes el tamano de siempre que una pantalla rara.
 const USOS=['cozyla','tablet','cliente'];
@@ -462,6 +479,7 @@ function render(){
         ((CATS[CLI_WIN]||CLI_WIN===5||CLI_WIN===6||CLI_WIN===7)?('<button class="cli-cta" onclick="seguir()">'+esc(TX('cta_next'))+'</button>'):'')+
         '</div>');
   if(CLI_WIN===8&&GUARDADA)pintarQr();
+  sello();
   foot();
 }
 
