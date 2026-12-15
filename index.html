@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cardona Hall — Quotation System v105</title>
+<title>Cardona Hall — Quotation System v106</title>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600;700&family=Montserrat:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{--gold:#C9A84C;--gold-light:#E8D5A3;--gold-pale:#FDF8EE;--gold-border:#D4B86A;--black:#0A0A0A;--dark:#1A1A1A;--dark2:#242424;--gray:#5A5A5A;--gray-light:#F5F5F5;--white:#FFFFFF;--red:#8B2020;--red-light:#FDECEA;--green:#1E5C2E;--green-light:#EAF4ED;--blue:#1A3A6B;--orange:#B85C00;--orange-light:#FFF3E0;}
@@ -213,7 +213,7 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
 
 <div class="page">
 <div class="header">
-  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v105</span></div></div>
+  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v106</span></div></div>
   <div class="header-right">
     <div class="cot-box" id="cotNumber">COT-—</div>
     <div class="cot-meta">Created: <span id="createdDate">—</span> &nbsp;·&nbsp; Status: <span class="status-pill" id="statusPill">NEW</span></div>
@@ -5141,7 +5141,30 @@ async function openLoadModal(){
   document.getElementById('searchInput').value='';
   document.getElementById('searchResults').innerHTML='<div class="result-empty">Loading...</div>';
   await loadAllQuotations();
-  allLoadedQuotations=state.allQuotations.filter(q=>['quoted','reserved'].includes((q['Status']||'').toLowerCase())).reverse();
+  // Quotations es append-only: una cotizacion revisada deja varias filas con el
+  // MISMO Public_Token, y el endpoint publico resuelve el token a la ULTIMA.
+  // Mostrarlas todas aqui es una trampa: cargar una vieja y guardar crea una
+  // fila mas nueva con el token del cliente, y el QR que ya tiene en el telefono
+  // pasa a mostrar la version superada, sin aviso. Medido: 11 filas de la hoja
+  // son revisiones viejas y el peor caso real cambia una propuesta en $8,045.
+  //
+  // Asi que la lista ofrece UNA fila por token: la vigente. Las anteriores
+  // siguen en la hoja, que es el historial.
+  //
+  // Las filas SIN token nunca se agrupan. Son 70 de las 102 vivas — anteriores
+  // a que el token existiera — y agruparlas por la cadena vacia las colapsaria
+  // en una sola, escondiendo 69.
+  const tokenVisto={};
+  allLoadedQuotations=state.allQuotations
+    .filter(q=>['quoted','reserved'].includes((q['Status']||'').toLowerCase()))
+    .reverse()                       // la hoja crece hacia abajo: al reves, la vigente primero
+    .filter(function(q){
+      const t=String(q['Public_Token']||'').trim();
+      if(!t)return true;
+      if(tokenVisto[t])return false;
+      tokenVisto[t]=1;
+      return true;
+    });
   // Show only the last 10 by default (most recent first). Search looks across all.
   renderResults(allLoadedQuotations.slice(0,10));
   document.getElementById('searchInput').focus();
