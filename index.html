@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cardona Hall — Quotation System v107</title>
+<title>Cardona Hall — Quotation System v108</title>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600;700&family=Montserrat:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{--gold:#C9A84C;--gold-light:#E8D5A3;--gold-pale:#FDF8EE;--gold-border:#D4B86A;--black:#0A0A0A;--dark:#1A1A1A;--dark2:#242424;--gray:#5A5A5A;--gray-light:#F5F5F5;--white:#FFFFFF;--red:#8B2020;--red-light:#FDECEA;--green:#1E5C2E;--green-light:#EAF4ED;--blue:#1A3A6B;--orange:#B85C00;--orange-light:#FFF3E0;}
@@ -213,7 +213,7 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
 
 <div class="page">
 <div class="header">
-  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v107</span></div></div>
+  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v108</span></div></div>
   <div class="header-right">
     <div class="cot-box" id="cotNumber">COT-—</div>
     <div class="cot-meta">Created: <span id="createdDate">—</span> &nbsp;·&nbsp; Status: <span class="status-pill" id="statusPill">NEW</span></div>
@@ -4997,20 +4997,58 @@ async function saveQuotation(){
   if(state.wasLoaded&&hasChanges()){showLoading('Generating new quotation number...');await loadAllQuotations();await generateCotNumber();hideLoading();}
   showLoading('Saving quotation...');
   try{
-    const savedNum=state.cotNumber;
+    // El COT# lo asigna el Apps Script al escribir, no el navegador. El
+    // navegador lo calculaba sobre la copia de la hoja que cargo al ABRIR y
+    // nunca la volvia a consultar: dos pestanas, o dos sesiones el mismo dia,
+    // daban el mismo numero. Eso es COT-2026-098, dos clientes distintos
+    // guardados el 30 de octubre. Decidido con James, 16 dic 2026.
+    //
+    // El numero de aqui es provisional: sirve para la pantalla y para docReady.
+    const provisional=state.cotNumber;
     await saveToSheets(collectData());
+    await loadAllQuotations();
+    // La respuesta del POST es opaca (no-cors), asi que la unica prueba de que
+    // se guardo es volver a leer la hoja. Se busca por TOKEN, no por COT#: el
+    // token lo genera este navegador, es unico, y viaja en el mismo guardado,
+    // asi que identifica la fila propia aunque el numero lo haya puesto el
+    // servidor. `Quotations` es append-only y una revision repite el token,
+    // de modo que gana la ULTIMA fila con ese token: la recien escrita.
+    const tok=String(state.publicToken||'');
+    function buscaMia(){
+      let m=null;
+      (state.allQuotations||[]).forEach(function(q){
+        if(tok&&String(q['Public_Token'])===tok)m=q;
+      });
+      return m;
+    }
+    let mia=buscaMia();
+    // Si la hoja todavia no devuelve la fila, se reintenta UNA vez. Sin esto,
+    // una lectura lenta se veria como guardado fallido y las tablas hijas no
+    // se escribirian. Releer no puede dar un resultado equivocado.
+    if(!mia&&tok){
+      await new Promise(function(r){setTimeout(r,1200);});
+      await loadAllQuotations();
+      mia=buscaMia();
+    }
+    // Sin token no hay forma de reconocer la fila propia: se cae al metodo
+    // viejo, que sigue siendo correcto cuando el numero no cambio.
+    const written=mia?true:(state.allQuotations||[]).some(function(q){
+      return String(q['COT#'])===String(provisional);});
+    if(written&&mia&&mia['COT#'])state.cotNumber=String(mia['COT#']);
+    const savedNum=state.cotNumber;
+    hideLoading();
+    if(!written){
+      showToast('No se pudo confirmar el guardado de '+provisional+' \u2014 revisa la hoja antes de seguir','error');
+      return;
+    }
+    // Las tablas hijas se escriben DESPUES de confirmar, y con el numero real.
+    // Antes salian primero y con el numero provisional: si el servidor asignaba
+    // otro, quedaban colgadas de un COT# que no existe.
+    showLoading('Guardando el detalle...');
     await saveAppliedDiscounts(savedNum, state.resNumber||'');
     await saveAppliedOverrides(savedNum, state.resNumber||'');
     await saveQuoteAdjustments(savedNum, state.resNumber||'');
-    await loadAllQuotations();
-    // La respuesta del POST es opaca (no-cors), asi que la unica prueba de que
-    // se guardo es volver a leer la hoja y encontrar el COT#.
-    const written=(state.allQuotations||[]).some(function(q){return String(q['COT#'])===String(savedNum);});
     hideLoading();
-    if(!written){
-      showToast('No se pudo confirmar el guardado de '+savedNum+' \u2014 revisa la hoja antes de seguir','error');
-      return;
-    }
     // B2: after saving, CLEAR the form (quoting is done; to reserve, load it back
     // via Load Quotation). Show the saved number so nothing feels lost.
     // La entrega se captura ANTES de resetForm(), que borra el token.
