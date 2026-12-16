@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cardona Hall — Quotation System v106</title>
+<title>Cardona Hall — Quotation System v107</title>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600;700&family=Montserrat:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{--gold:#C9A84C;--gold-light:#E8D5A3;--gold-pale:#FDF8EE;--gold-border:#D4B86A;--black:#0A0A0A;--dark:#1A1A1A;--dark2:#242424;--gray:#5A5A5A;--gray-light:#F5F5F5;--white:#FFFFFF;--red:#8B2020;--red-light:#FDECEA;--green:#1E5C2E;--green-light:#EAF4ED;--blue:#1A3A6B;--orange:#B85C00;--orange-light:#FFF3E0;}
@@ -213,7 +213,7 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
 
 <div class="page">
 <div class="header">
-  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v106</span></div></div>
+  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v107</span></div></div>
   <div class="header-right">
     <div class="cot-box" id="cotNumber">COT-—</div>
     <div class="cot-meta">Created: <span id="createdDate">—</span> &nbsp;·&nbsp; Status: <span class="status-pill" id="statusPill">NEW</span></div>
@@ -1316,6 +1316,32 @@ function pkgLevels(division,level){
   const hit=Object.keys(m).find(function(x){return x.toLowerCase()===lk;});
   return hit?m[hit]:[];
 }
+// `Photo Prints` se guardaba vacia a mano. La columna existe en Quotations,
+// viaja por el endpoint publico y la propuesta la lee en meets('photo.prints'),
+// asi que OCHO momentos de la secuencia no se cubrian nunca, ni con Legacy.
+//
+// El valor sale del impreso que el paquete pone: se recogen los add-ons de
+// fotos cuyo item esta en la subdivision Prints de Package_Levels. Se mira
+// tambien `baseId`, el item original de la ranura, para que cambiar el impreso
+// por otro siga contando. Decidido con James, 16 dic 2026.
+function photoPrintsValue(){
+  const m=catalog.packageLevels||{};
+  const impresos={};
+  Object.keys(m).forEach(function(k){
+    if(String(k).split('|')[0].toLowerCase()!=='photo')return;
+    (m[k]||[]).forEach(function(r){
+      if(String(r.sub||'').toLowerCase()==='prints'&&r.value)impresos[String(r.value)]=1;
+    });
+  });
+  const puestos=[];
+  ((state.addons||{}).photo||[]).forEach(function(row){
+    const id=String(row.addonId||''), base=String(row.baseId||'');
+    if(((id&&impresos[id])||(base&&impresos[base]))&&id&&puestos.indexOf(id)<0)
+      puestos.push(id);
+  });
+  return puestos.join(';');
+}
+
 function cateringKeysFromLevel(level){
   const out={line:'',plan:''};
   pkgLevels('Catering',level).forEach(function(r){
@@ -2774,8 +2800,13 @@ function validateQuote(){
   if(day==='Saturday'&&!state.isExternalEvent){
     const need=[];
     if(String(sat.catering_required||'').trim().toUpperCase()==='Y'){
-      const line=(document.getElementById('cateringLine')||{}).value;
-      if(!line||line==='na')need.push('a catering plan');
+      // Mira el PLAN, no la linea. Leyendo la linea, elegir Classic y no
+      // elegir plan satisfacia la regla del sabado con la comida en $0: el
+      // plan no existe hasta que hay linea, asi que el plan cubre a los dos.
+      // El resto del motor ya contaba la comida asi (ver emptyDivisions) y el
+      // mensaje de esta misma regla dice "plan". Decidido con James, 16 dic 2026.
+      const plan=(document.getElementById('cateringPlan')||{}).value;
+      if(!plan||plan==='na')need.push('a catering plan');
     }
     if(String(sat.entertainment_required||'').trim().toUpperCase()==='Y'&&!minEntSatisfied())
       need.push('Entertainment from Sound System up');
@@ -4928,7 +4959,7 @@ function collectData(){
     'Photo Tier':document.getElementById('photoTier').value,
     'Photo Video':document.getElementById('photoVideo').value,
     'Photo Shoot':document.getElementById('photoShootPlan').value,
-    'Photo Prints':'',
+    'Photo Prints':photoPrintsValue(),
     'Event Start Time':(document.getElementById('eventStartTime')||{}).value||'',
     'Event End Time':(document.getElementById('eventEndTime')||{}).value||'',
     'Special Conditions':document.getElementById('specialConditions').value,
