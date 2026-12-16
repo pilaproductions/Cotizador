@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Cardona Hall — Client Mode v05</title>
+<title>Cardona Hall — Client Mode v06</title>
 <style>
 /* ──────────────────────────────────────────────────────────────────────────
    MODO CLIENTE — la pantalla de la reunion.
@@ -224,7 +224,7 @@ body{background:var(--black);color:var(--white);overflow:hidden;
 //  build nuevo sin reemplazar el que esta en produccion.
 // ══════════════════════════════════════════════════════════════════════════
 const QS=new URLSearchParams(location.search);
-const CLI_BUILD='c05';
+const CLI_BUILD='c06';
 const MOTOR_SRC=QS.get('motor')||'index.html';
 
 // El sello. Esta pantalla y el cotizador tienen que ir acompasados, asi que
@@ -1390,7 +1390,12 @@ function elegirFiesta(i){
 const PHOTO_SUBS=[
   {campo:'photoTier',      sub:'Coverage',    rot:'ph_cov'},
   {campo:'photoVideo',     sub:'Video',       rot:'ph_vid'},
-  {campo:'photoShootPlan', sub:'Photo Shoot', rot:'ph_shoot'}
+  {campo:'photoShootPlan', sub:'Photo Shoot', rot:'ph_shoot'},
+  // La cuarta parte no tiene niveles: son los impresos y extras. Es el
+  // equivalente de la pestana Add-Ons de la decoracion, y existe porque lo
+  // que el paquete INCLUYE tiene que verse donde se elige, no en una lista
+  // aparte al final de la ventana.
+  {campo:'',               sub:'',            rot:'ex_title', extras:true}
 ];
 const PH_ROT={'Coverage':'ph_cov','Video':'ph_vid','Photo Shoot':'ph_shoot'};
 
@@ -1491,12 +1496,23 @@ function partesFoto(){
   const s=PHOTO_SUBS[CLI_SUB2]||PHOTO_SUBS[0];
   let h='<div class="d-tabs">';
   PHOTO_SUBS.forEach(function(x,i){
-    const v=String(val(x.campo)||'');
+    let pie;
+    if(x.extras){
+      const r=(st().addons&&st().addons.photo)||[];
+      pie=r.length?String(r.length):'—';
+    }else{
+      const v=String(val(x.campo)||'');
+      pie=v?nombreDeValor(x.campo,v):'—';
+    }
     h+='<button class="d-tab'+(i===CLI_SUB2?' on':'')+'" onclick="verFoto('+i+')">'+
        '<span>'+esc(TX(x.rot))+'</span>'+
-       '<small>'+esc(v?nombreDeValor(x.campo,v):'—')+'</small></button>';
+       '<small>'+esc(pie)+'</small></button>';
   });
-  h+='</div><div class="ct-step">'+esc(TX('d_tier'))+'</div>'+fila(s.campo,'nivelFoto');
+  h+='</div>';
+  // La pestana de impresos no tiene fila de niveles: su contenido es la lista
+  // de extras, que la dibuja `fotos()`.
+  if(s.extras)return h;
+  h+='<div class="ct-step">'+esc(TX('d_tier'))+'</div>'+fila(s.campo,'nivelFoto');
   if(val(s.campo))
     h+='<div class="d-acc"><div class="d-none" onclick="quitarFoto()">'+
        esc(TX('d_none'))+'</div></div>';
@@ -1507,12 +1523,6 @@ function fotos(){
   if(!MD.getElementById('photoTier'))
     return '<div class="cli-soon">'+esc(TX('soon'))+'</div>';
   const lista=paquetesFoto();
-  const act=String(st().photoPlan||'na');
-  // Sin paquete no hay lista de paquete que mostrar: o todavia no eligio, o
-  // subio una parte suelta y el motor solto el plan. En los dos casos manda
-  // la vista por partes.
-  const aMano=(act==='na');
-  const abierto=aMano||CLI_AJUSTE;
 
   const q=preguntaDe('photo');
   let h=(q?('<div class="ct-q">'+esc(q)+'</div>'):'')+
@@ -1521,23 +1531,24 @@ function fotos(){
         // de subida, porque no hay escalera. Subtitulo propio.
         '<div class="cli-sub">'+esc(TX('ph_sub'))+'</div>'+
         '<div class="ct-step">'+esc(TX('ph_bundle'))+'</div>'+
-        filaPaquetes('<div class="d-all d-all-fin" onclick="ajusteFoto()">'+
-                     esc(TX(abierto?'ph_close':'ph_tune'))+'</div>');
+        filaPaquetes('');
 
-  let d;
-  if(abierto){
-    h+=partesFoto();
-    const s=PHOTO_SUBS[CLI_SUB2]||PHOTO_SUBS[0];
-    d=contenidoFeatures({div:'Photo',sub:s.sub,pasos:[{campo:s.campo}]});
+  // Las partes van SIEMPRE visibles, igual que en la decoracion. Antes
+  // estaban detras del enlace "Ajustar una parte", y esa es la unica
+  // ventana donde no se veia que se puede elegir cada parte por separado.
+  // La pestana es vista, no decision: decide la fila de niveles de abajo.
+  h+=partesFoto();
+  const s=PHOTO_SUBS[CLI_SUB2]||PHOTO_SUBS[0];
+  if(s.extras){
+    // Los impresos y extras. Lo que el paquete incluye sale de primero,
+    // marcado INCLUIDO y bloqueado, igual que en decoracion.
+    h+=extrasSimples('photo');
   }else{
     // Aqui no hay siguiente: los paquetes de fotos son ejes, no escalones.
     // Una columna de "lo que suma el siguiente" entre sesion y video no dice
-    // nada — por eso la regla del superconjunto volcaba la lista entera. El
-    // eje de cada paquete ya se lee en su propio boton.
-    d={trae:rasgosPaquete(act).map(texto), sube:[], titulo:'',
-       sigNombre:'', nota:''};
+    // nada. El eje de cada paquete ya se lee en su propio boton.
+    h+=columnas(contenidoFeatures({div:'Photo',sub:s.sub,pasos:[{campo:s.campo}]}));
   }
-  h+=columnas(d)+extrasSimples('photo');
   return '<div class="d-win">'+h+'</div>';
 }
 
