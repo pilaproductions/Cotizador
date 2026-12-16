@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Cardona Hall — Client Mode v07</title>
+<title>Cardona Hall — Client Mode v08</title>
 <style>
 /* ──────────────────────────────────────────────────────────────────────────
    MODO CLIENTE — la pantalla de la reunion.
@@ -118,6 +118,16 @@ body{background:var(--black);color:var(--white);overflow:hidden;
 /* Lo que ya lleva y lo que puede agregar son dos cosas, y pegadas se leian
    como una sola lista larga. */
 .ex-sec{margin-top:42px;padding-top:30px;border-top:1px solid var(--field-line)}
+/* Un bloque por parte. La linea y el titulo son lo que separa: sin ellos las
+   cuatro listas se leen como una sola, arrumada. */
+.bq{margin-top:26px;padding-top:18px;border-top:1px solid var(--field-line)}
+.bq-h{display:flex;align-items:baseline;gap:16px;margin-bottom:12px}
+.bq-h span{font-size:19px;letter-spacing:2px;color:var(--gold);text-transform:uppercase}
+.bq-h small{font-size:17px;color:var(--muted);letter-spacing:1px}
+.ct-t.off{opacity:.42;cursor:default}
+.ct-t.off small{color:var(--muted)}
+.pk-open{margin-top:22px;padding:12px 16px;border-left:3px solid var(--gold);
+         font-size:18px;color:var(--gold-light);line-height:1.45}
 .ex-wrap{display:flex;flex-wrap:wrap;gap:12px;max-width:1620px}
 /* El enlace de ajuste se alinea al final de la fila de paquetes. */
 .ct-tiers-fin{align-items:stretch}
@@ -224,7 +234,7 @@ body{background:var(--black);color:var(--white);overflow:hidden;
 //  build nuevo sin reemplazar el que esta en produccion.
 // ══════════════════════════════════════════════════════════════════════════
 const QS=new URLSearchParams(location.search);
-const CLI_BUILD='c07';
+const CLI_BUILD='c08';
 const MOTOR_SRC=QS.get('motor')||'index.html';
 
 // El sello. Esta pantalla y el cotizador tienen que ir acompasados, asi que
@@ -268,6 +278,12 @@ let CLI_LANG='es', CLI_WIN=1, CLI_WARN='', CLI_SUB=0, CLI_SUB2=0, CLI_AJUSTE=fal
 // hay por donde seguir — tocaba quitarlo y volverlo a poner delante del
 // cliente. Esta bandera dice que la decision de la ventana 2 ya se tomo.
 let CLI_PASO2=false;
+// Fotos y decoracion se eligen por paquete. Mientras haya paquete, las partes
+// se VEN pero no se tocan: el cliente lee lo que tiene. `Armar por partes` es
+// la salida explicita. `CLI_TUVO` recuerda que hubo paquete, para poder decir
+// que se abrio cuando el motor lo suelta al cambiar una parte.
+let CLI_MANUAL={photo:false,decor:false};
+let CLI_TUVO={photo:false,decor:false};
 
 const WINS=['w1_portada','w2_paquete','w3_venue','w4_catering','w5_decor',
             'w6_entertainment','w7_photo','w8_entregar'];
@@ -661,13 +677,16 @@ function paquete(){
 function elegir(id){
   if(typeof M.applyPackage==='function')M.applyPackage(id);
   if(typeof M.calcTotal==='function')M.calcTotal();
-  CLI_PASO2=true;
+  // El paquete completo fija deco y foto, asi que esas dos ventanas abren
+  // bloqueadas mostrando lo que le toco.
+  CLI_TUVO={photo:true,decor:true};
+  CLI_PASO2=true; CLI_MANUAL={photo:false,decor:false};
   CLI_WIN=3; render();
 }
 function aMedida(){
   if(typeof M.goByCategory==='function')M.goByCategory();
   else st().fullPackage='na';
-  CLI_PASO2=true;
+  CLI_PASO2=true; CLI_MANUAL={photo:false,decor:false};
   CLI_WIN=3; render();
 }
 
@@ -706,6 +725,7 @@ let GUARDADA='';
 async function empezarOtra(){
   if(typeof M.resetForm==='function')await M.resetForm();
   GUARDADA=''; CLI_WARN=''; CLI_WIN=1; CLI_PASO2=false;
+  CLI_MANUAL={photo:false,decor:false}; CLI_TUVO={photo:false,decor:false};
   render();
 }
 
@@ -1070,14 +1090,33 @@ function cupoDecor(){
 function decoracion(){
   if(!MD.getElementById('decorHonorTier'))
     return '<div class="cli-soon">'+esc(TX('soon'))+'</div>';
-  const s=DECOR_SUBS[CLI_SUB]||DECOR_SUBS[0];
-  const d=contenidoFeatures({div:'Decor',sub:s.sub,pasos:[{campo:s.campo}]});
+  const act=String(st().decorPlan||'na');
+  const manual=CLI_MANUAL.decor;
 
   const q=preguntaDe('decor');
   let h=(q?('<div class="ct-q">'+esc(q)+'</div>'):'')+
         '<div class="cli-h">'+esc(TX('w5_decor'))+'</div>'+
-        '<div class="cli-sub">'+esc(TX('ct_sub'))+'</div>';
+        '<div class="cli-sub">'+esc(TX('ct_sub'))+'</div>'+
+        '<div class="ct-step">'+esc(TX('d_plan'))+'</div>'+
+        filaPlan({k:'decor',btns:'#decorTierBtns',fn:'planDecor',
+                  activo:function(){return st().decorPlan;},
+                  // Legacy es una linea de diseno a medida: se cotiza en
+                  // reunion, no en la mesa. El texto es el de la regla del
+                  // motor, que ya existe en la base.
+                  apagado:function(v){
+                    return (String(v).toLowerCase()==='legacy')
+                      ?TX('rule_decor_legacy_price'):'';}})+
+        avisoAbierto('decor',act);
 
+  if(!manual){
+    h+=bloques('Decor',DECOR_SUBS);
+    const cu0=cupoDecor();
+    if(cu0)h+='<div class="d-quota">'+esc(cu0)+'</div>';
+    h+=extrasDecor();
+    return '<div class="d-win">'+h+'</div>';
+  }
+
+  const sd=DECOR_SUBS[CLI_SUB]||DECOR_SUBS[0];
   // Las cuatro partes. La pestana es vista, no decision: lo que decide es la
   // fila de nivel de abajo. Cada pestana muestra en que quedo su parte, que es
   // lo que permite recorrerlas sin perder el hilo delante de la familia.
@@ -1086,31 +1125,31 @@ function decoracion(){
     const v=String(val(x.campo)||'');
     h+='<button class="d-tab'+(i===CLI_SUB?' on':'')+'" onclick="verSub('+i+')">'+
        '<span>'+esc(TX(x.rot))+'</span>'+
-       '<small>'+esc(v?nombreDeValor(x.campo,v):'—')+'</small></button>';
+       '<small>'+esc(v?nombreDeValor(x.campo,v):'\u2014')+'</small></button>';
   });
   h+='</div>';
 
-  h+='<div class="ct-step">'+esc(TX('d_tier'))+'</div>'+fila(s.campo,'nivelSub');
+  h+='<div class="ct-step">'+esc(TX('d_tier'))+'</div>'+fila(sd.campo,'nivelSub');
   // El estilo solo aparece cuando el motor lo habilito y hay mas de uno:
   // `fillDecorTypeOptions` deja fuera los que no tienen precio activo en ese
   // nivel, y Essential vende un solo centro de mesa.
-  if(s.tipo){
-    const ts=MD.getElementById(s.tipo);
-    const n=ts?Array.from(ts.options).filter(function(o){return o.value;}).length:0;
-    if(ts&&!ts.disabled&&n>1)
-      h+='<div class="ct-step">'+esc(TX('d_style'))+'</div>'+fila(s.tipo,'estiloSub');
+  if(sd.tipo){
+    const ts=MD.getElementById(sd.tipo);
+    const nop=ts?Array.from(ts.options).filter(function(o){return o.value;}).length:0;
+    if(ts&&!ts.disabled&&nop>1)
+      h+='<div class="ct-step">'+esc(TX('d_style'))+'</div>'+fila(sd.tipo,'estiloSub');
   }
 
-  h+=columnas(d);
+  h+=columnas(contenidoFeatures({div:'Decor',sub:sd.sub,pasos:[{campo:sd.campo}]}));
   const cu=cupoDecor();
   if(cu)h+='<div class="d-quota">'+esc(cu)+'</div>';
-  if(s.sub==='Add-Ons')h+=extrasDecor();
-  h+='<div class="d-acc">'+todoEn()+
-     (val(s.campo)?('<div class="d-none" onclick="quitarSub()">'+esc(TX('d_none'))+'</div>'):'')+
-     '</div>';
+  if(sd.sub==='Add-Ons')h+=extrasDecor();
+  // Al PIE de su bloque, no encima de la lista.
+  if(val(sd.campo))
+    h+='<div class="d-acc"><div class="d-none" onclick="quitarSub()">'+
+       esc(TX('d_none'))+'</div></div>';
   // Esta ventana lleva cuatro partes y hasta doce lineas de incluidos, que es
-  // mas de lo que cabe sin rodar la pantalla. `d-win` la aprieta: lista a dos
-  // columnas y menos aire entre filas. Las ventanas 3 y 4 no se tocan.
+  // mas de lo que cabe sin rodar la pantalla. `d-win` la aprieta.
   return '<div class="d-win">'+h+'</div>';
 }
 
@@ -1267,6 +1306,7 @@ function planDecor(v){
   const b=Array.from(MD.querySelectorAll('#decorTierBtns .tier-btn'))
             .find(function(x){return nivelDe(x)===v;});
   if(b&&typeof M.setDecorPlan==='function')M.setDecorPlan(v,b);
+  CLI_MANUAL.decor=false; CLI_TUVO.decor=true;
   if(typeof M.calcTotal==='function')M.calcTotal();
   render();
 }
@@ -1428,6 +1468,63 @@ function nombrePaquete(v){
   return (t.charAt(0)==='[')?'':t;
 }
 
+// Fila de paquetes completos, con `Armar por partes` al final. La comparten
+// fotos y decoracion: son las dos categorias con partes. Hasta hoy cada una
+// resolvia el nivel completo distinto — fotos con su fila de paquetes,
+// decoracion con un enlace al pie que ademas solo aparecia si las partes
+// habian quedado disparejas. El cliente no tenia como saber que existia.
+function filaPlan(cfg){
+  const bs=Array.from(MD.querySelectorAll(cfg.btns+' .tier-btn'));
+  const act=String(cfg.activo()||'na').toLowerCase();
+  let h='<div class="ct-tiers ct-tiers-fin">';
+  bs.forEach(function(b){
+    const v=nivelDe(b);
+    if(!v||v==='na')return;
+    // Un nivel que una regla frena en la mesa se muestra APAGADO con su
+    // razon, no se esconde: que no este es una pregunta, que este apagado
+    // con la razon escrita es una respuesta.
+    const off=cfg.apagado?cfg.apagado(v):'';
+    const nom=cfg.nombre?cfg.nombre(v):String(b.textContent||'').trim();
+    const pie=off||(cfg.pie?cfg.pie(v):'');
+    h+='<button class="ct-t'+(v.toLowerCase()===act?' on':'')+(off?' off':'')+'"'+
+       (off?' disabled':(' onclick="'+cfg.fn+'(\''+esc(v)+'\')"'))+'>'+
+       '<span>'+esc(nom)+'</span>'+(pie?('<small>'+esc(pie)+'</small>'):'')+
+       '</button>';
+  });
+  h+='<button class="ct-t'+(CLI_MANUAL[cfg.k]?' on':'')+'" onclick="armarPartes(\''+cfg.k+'\')">'+
+     '<span>'+esc(TX('d_parts'))+'</span></button>';
+  return h+'</div>';
+}
+function armarPartes(k){CLI_MANUAL[k]=true;render();}
+
+// Todo lo que trae el paquete, parte por parte, cada una en su bloque. Antes
+// se mostraba solo la parte abierta: el cliente no veia lo que tenia, veia un
+// pedazo.
+function bloques(div,subs){
+  return subs.filter(function(x){return !x.extras;}).map(function(x){
+    const v=String(val(x.campo)||'');
+    let cuerpo;
+    if(!v){
+      cuerpo='<div class="ct-none">'+esc(TX('d_none'))+'</div>';
+    }else{
+      const d=contenidoFeatures({div:div,sub:x.sub,pasos:[{campo:x.campo}]});
+      cuerpo=d.trae.length?('<ul class="ct-l">'+d.trae.map(item).join('')+'</ul>')
+                          :('<div class="ct-none">'+esc(TX('ct_pick'))+'</div>');
+    }
+    return '<div class="bq"><div class="bq-h"><span>'+esc(TX(x.rot))+'</span>'+
+           '<small>'+esc(v?nombreDeValor(x.campo,v):'\u2014')+'</small></div>'+
+           cuerpo+'</div>';
+  }).join('');
+}
+
+// El aviso de que el paquete se abrio. Sin cifras: lo que cambia de estado ya
+// se ve en los extras, que pasan de INCLUIDO a Se suma.
+function avisoAbierto(k,plan){
+  if(!CLI_TUVO[k])return '';
+  if(String(plan||'na').toLowerCase()!=='na')return '';
+  return '<div class="pk-open">'+esc(TX('pk_open'))+'</div>';
+}
+
 function filaPaquetes(extra){
   const bs=Array.from(MD.querySelectorAll('#photoTierBtns .tier-btn'));
   const act=String(st().photoPlan||'na');
@@ -1520,41 +1617,45 @@ function partesFoto(){
   // de extras, que la dibuja `fotos()`.
   if(s.extras)return h;
   h+='<div class="ct-step">'+esc(TX('d_tier'))+'</div>'+fila(s.campo,'nivelFoto');
-  if(val(s.campo))
-    h+='<div class="d-acc"><div class="d-none" onclick="quitarFoto()">'+
-       esc(TX('d_none'))+'</div></div>';
   return h;
 }
 
 function fotos(){
   if(!MD.getElementById('photoTier'))
     return '<div class="cli-soon">'+esc(TX('soon'))+'</div>';
-  const lista=paquetesFoto();
+  const act=String(st().photoPlan||'na');
+  const manual=CLI_MANUAL.photo;
 
   const q=preguntaDe('photo');
   let h=(q?('<div class="ct-q">'+esc(q)+'</div>'):'')+
         '<div class="cli-h">'+esc(TX('w7_photo'))+'</div>'+
-        // `ct_sub` promete "donde puede subir" y en fotos ya no hay columna
-        // de subida, porque no hay escalera. Subtitulo propio.
+        // `ct_sub` promete "donde puede subir" y entre paquetes de foto no
+        // hay escalera, porque son una bifurcacion. Subtitulo propio.
         '<div class="cli-sub">'+esc(TX('ph_sub'))+'</div>'+
         '<div class="ct-step">'+esc(TX('ph_bundle'))+'</div>'+
-        filaPaquetes('');
+        filaPlan({k:'photo',btns:'#photoTierBtns',fn:'paqueteFoto',
+                  activo:function(){return st().photoPlan;},
+                  nombre:nombrePaquete,
+                  pie:function(v){return nombrePaquete(v)?'':cubre(v);}})+
+        avisoAbierto('photo',act);
 
-  // Las partes van SIEMPRE visibles, igual que en la decoracion. Antes
-  // estaban detras del enlace "Ajustar una parte", y esa es la unica
-  // ventana donde no se veia que se puede elegir cada parte por separado.
-  // La pestana es vista, no decision: decide la fila de niveles de abajo.
+  if(!manual){
+    // Con paquete, el cliente lee TODO lo que tiene, parte por parte.
+    h+=bloques('Photo',PHOTO_SUBS)+extrasSimples('photo');
+    return '<div class="d-win">'+h+'</div>';
+  }
+
   h+=partesFoto();
-  const s=PHOTO_SUBS[CLI_SUB2]||PHOTO_SUBS[0];
-  if(s.extras){
-    // Los impresos y extras. Lo que el paquete incluye sale de primero,
-    // marcado INCLUIDO y bloqueado, igual que en decoracion.
+  const sp=PHOTO_SUBS[CLI_SUB2]||PHOTO_SUBS[0];
+  if(sp.extras){
     h+=extrasSimples('photo');
   }else{
-    // Aqui no hay siguiente: los paquetes de fotos son ejes, no escalones.
-    // Una columna de "lo que suma el siguiente" entre sesion y video no dice
-    // nada. El eje de cada paquete ya se lee en su propio boton.
-    h+=columnas(contenidoFeatures({div:'Photo',sub:s.sub,pasos:[{campo:s.campo}]}));
+    h+=columnas(contenidoFeatures({div:'Photo',sub:sp.sub,pasos:[{campo:sp.campo}]}));
+    // "Esta la dejamos por fuera" va al PIE de su bloque. Encima de la lista
+    // quedaba pegado al titulo y las dos frases se leian como una sola.
+    if(val(sp.campo))
+      h+='<div class="d-acc"><div class="d-none" onclick="quitarFoto()">'+
+         esc(TX('d_none'))+'</div></div>';
   }
   return '<div class="d-win">'+h+'</div>';
 }
@@ -1569,7 +1670,7 @@ function paqueteFoto(v){
   const b=Array.from(MD.querySelectorAll('#photoTierBtns .tier-btn'))
             .find(function(x){return nivelDe(x)===v;});
   if(b&&typeof M.setPhotoPlan==='function')M.setPhotoPlan(v,b);
-  CLI_AJUSTE=false;
+  CLI_AJUSTE=false; CLI_MANUAL.photo=false; CLI_TUVO.photo=true;
   if(typeof M.calcTotal==='function')M.calcTotal();
   render();
 }
