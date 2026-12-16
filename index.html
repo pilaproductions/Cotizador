@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cardona Hall — Quotation System v108</title>
+<title>Cardona Hall — Quotation System v110</title>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600;700&family=Montserrat:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{--gold:#C9A84C;--gold-light:#E8D5A3;--gold-pale:#FDF8EE;--gold-border:#D4B86A;--black:#0A0A0A;--dark:#1A1A1A;--dark2:#242424;--gray:#5A5A5A;--gray-light:#F5F5F5;--white:#FFFFFF;--red:#8B2020;--red-light:#FDECEA;--green:#1E5C2E;--green-light:#EAF4ED;--blue:#1A3A6B;--orange:#B85C00;--orange-light:#FFF3E0;}
@@ -213,7 +213,7 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
 
 <div class="page">
 <div class="header">
-  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v108</span></div></div>
+  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v110</span></div></div>
   <div class="header-right">
     <div class="cot-box" id="cotNumber">COT-—</div>
     <div class="cot-meta">Created: <span id="createdDate">—</span> &nbsp;·&nbsp; Status: <span class="status-pill" id="statusPill">NEW</span></div>
@@ -1092,6 +1092,15 @@ function fmtMoney(n){return n?'$'+Math.round(n).toLocaleString():'—';}
 
 // ── INIT ───────────────────────────────────────────────────
 window.onload=async()=>{
+  // La pagina arranca SIEMPRE limpia. Chrome restaura los valores de los
+  // campos al recargar, y al volver del cache de navegacion restaura la
+  // pagina entera, banda de entrega incluida. Eso deja en pantalla la
+  // cotizacion del cliente anterior y se empieza a cotizar encima de sus
+  // datos. Decidido con James, 16 dic 2026.
+  if(typeof clearDelivery==='function')clearDelivery();
+  document.querySelectorAll('input,select,textarea').forEach(function(e){
+    e.setAttribute('autocomplete','off');
+  });
   state.createdDate='';state.publicToken='';state.tokenOwner='';
   document.getElementById('createdDate').textContent=new Date().toLocaleDateString('en-US');
   showLoading('Connecting to database...');
@@ -2607,9 +2616,9 @@ var QR=(function(){
 let lastDelivery={cot:'',token:'',name:'',phone:''};
 function setDelivery(cot,token,name,phone){
   lastDelivery={cot:String(cot||''),token:String(token||''),
-                name:String(name||''),phone:String(phone||'')};
+                name:String(name||''),phone:String(phone||''),oculta:false};
 }
-function clearDelivery(){lastDelivery={cot:'',token:'',name:'',phone:''};}
+function clearDelivery(){lastDelivery={cot:'',token:'',name:'',phone:'',oculta:true};}
 // La URL base sale de Business_Rules proposal/base_url. Sin fila no hay enlace:
 // antes nada que una URL inventada en el codigo.
 //
@@ -2644,7 +2653,14 @@ function waDigits(){
 function renderDelivery(){
   const band=document.getElementById('deliveryBand');if(!band)return;
   const link=proposalLink(lastDelivery.token);
-  if(!link){band.style.display='none';return;}
+  // `oculta` la pone resetForm. El dato de la entrega SI sobrevive — el
+  // modo cliente lo lee por la puerta MOTOR despues de ese mismo reset, y
+  // de ahi sale el QR de su ventana 8. Lo que no sobrevive es la banda en
+  // el modo interno: ahi el formulario tiene que quedar en limpio, o se
+  // termina cotizando encima de los datos de otra persona. Para volver a
+  // ver el QR se CARGA la cotizacion, que llama a setDelivery y la vuelve
+  // a mostrar. Decidido con James, 16 dic 2026.
+  if(!link||lastDelivery.oculta){band.style.display='none';return;}
   band.style.display='block';
   const i=document.getElementById('dlvLink');if(i)i.value=link;
   const c=document.getElementById('dlvCot');
@@ -5069,6 +5085,16 @@ async function newQuotation(){
 // Clears the whole form and prepares a fresh quotation number. Used by
 // newQuotation() (with confirm) and by saveQuotation() (auto-clear after save).
 async function resetForm(){
+  // La banda de entrega NO se queda en pantalla. Para volver a ver el QR de
+  // una cotizacion hay que CARGARLA: el formulario tiene que estar siempre
+  // en limpio, o se termina cotizando encima de los datos de otra persona.
+  // `loadQuotation` restaura la banda, asi que no se pierde nada.
+  //
+  // `lastDelivery` SI sobrevive en memoria, a proposito: el modo cliente lee
+  // la entrega por la puerta MOTOR DESPUES de este reset, y de ahi sale su
+  // ventana 8. Borrar el dato dejaria la mesa sin QR.
+  // Decidido con James, 16 dic 2026.
+  lastDelivery.oculta=true;
   document.querySelectorAll('input:not([type=button]):not([type=submit])').forEach(el=>{if(el.id!=='numChildren')el.value='';});
   document.querySelectorAll('textarea').forEach(el=>el.value=''); // fix: textarea (Special Conditions) was not cleared
   document.getElementById('numChildren').value='0';
@@ -5639,6 +5665,19 @@ async function confirmReservation(){
     showLoading('Confirming reservation...');
     // fresh data to compute next RES#
     await loadAllQuotations();
+    // La fecha se reviso arriba contra la copia que la pagina cargo AL
+    // ABRIR, y nunca se volvia a mirar. Si otra sesion reservo esa fecha
+    // entre tanto, esta no se enteraba y reservaba encima: dos eventos el
+    // mismo dia. Es la misma raiz del COT# duplicado — decidir con una
+    // copia vieja de la hoja. `loadAllQuotations` acaba de recalcular
+    // `reservedDates`, asi que aqui se mira contra la unica copia que vale
+    // en el instante de escribir. Decidido con James, 16 dic 2026.
+    if(!isExternal&&state.reservedDates.includes(eventDate)){
+      hideLoading();
+      showToast('Cannot reserve \u2014 that date was just taken by another reservation. Reload and check.','error');
+      state.status='quoted';
+      return;
+    }
     const year=new Date().getFullYear();
     const yr=state.allQuotations.filter(q=>(q['RES#']||'').startsWith('RES-'+year));
     let maxR=0;yr.forEach(q=>{const n=parseInt((q['RES#']||'').split('-')[2]||0);if(n>maxR)maxR=n;});
