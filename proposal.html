@@ -127,9 +127,9 @@ body{background:var(--champagne);color:#1a1a1a;font-family:'Montserrat',sans-ser
 <div class="wrap" id="app">
   <div class="msg"><b>Un momento</b>Cargando su propuesta...</div>
 </div>
-<!-- build: p10 -->
+<!-- build: p11 -->
 <script>
-window.PROPOSAL_BUILD='p10';
+window.PROPOSAL_BUILD='p11';
 const API='https://script.google.com/macros/s/AKfycbzsRUuk_x8my16q0t-ODBQ-UWGH3dAgN7EE3xdhANuSZYa0tiWEtXyjkIllCb1XS3404A/exec';
 // ╔═══════════════════════════════════════════════════════════════════════╗
 // ║  La secuencia NO vive aqui. Vive en la hoja `Sequence` del Sheet: una   ║
@@ -333,7 +333,54 @@ function isReserved(){return RESERVED_STATES.indexOf(recStatus())>-1;}
 function isDead(){return DEAD_STATES.indexOf(recStatus())>-1;}
 
 // ── que compro la familia ───────────────────────────────────────────────────
-function entTier(){ return String(Q['Entertainment Plan']||'').toLowerCase(); }
+// Entertainment se compra de dos maneras: una coleccion con plan, o el sonido
+// suelto. Las dos tienen tier propio en Package_Features; la diferencia es solo
+// de que columna de la cotizacion sale.
+function entTier(){
+  const p=String(Q['Entertainment Plan']||'').toLowerCase();
+  if(has(p))return p;
+  return soundTier().toLowerCase();
+}
+
+// `Sound Plan` guarda una clave; Package_Features guarda la etiqueta
+// ('Sound System'). Ni la clave ni la etiqueta se escriben en este archivo:
+// la clave vieja se traduce con Business_Rules.sound_compat y la etiqueta sale
+// de los tiers que Package_Features ya trajo. Una linea de sonido nueva es una
+// fila en las hojas, no un build.
+const slugKey=s=>String(s==null?'':s).toLowerCase().replace(/[^a-z0-9]/g,'');
+
+function ruleGroupHas(g){
+  return RULES.some(function(x){return String(x.Rule_Group||'')===g;});
+}
+
+// Los tiers de Entertainment que la hoja declara, tal como los escribe.
+function entTiersFromFeat(){
+  const out=[];
+  FEAT.forEach(function(f){
+    if(String(f.Division||'').toLowerCase()!=='entertainment')return;
+    const t=String(f.Tier||'').trim();
+    if(t&&out.indexOf(t)===-1)out.push(t);
+  });
+  return out;
+}
+
+function soundTier(){
+  let raw=String(Q['Sound Plan']||'').trim();
+  if(!has(raw))return '';
+  const mapped=rule('sound_compat',raw);
+  if(mapped){
+    raw=String(mapped);
+  }else if(!ruleGroupHas('sound_compat')){
+    // El mapa de claves viejas no llego por el endpoint. Normalizar a ciegas
+    // casaria 'soundlighting' con 'Sound & Lighting', cuando esa clave vieja
+    // es en realidad Sound System: el cliente veria una feature que no compro.
+    // Antes nada que el tier equivocado, igual que en el resto de la pagina.
+    return '';
+  }
+  const k=slugKey(raw);
+  const hit=entTiersFromFeat().filter(function(t){return slugKey(t)===k;})[0];
+  return hit||'';
+}
 
 // Package_Features dice si el tier contratado incluye una feature concreta.
 function entFeat(name){
@@ -358,7 +405,7 @@ function etOk(m){
 }
 function meets(req){
   if(req==='always')return true;
-  if(req==='ent.any')return has(Q['Entertainment Plan']);
+  if(req==='ent.any')return has(Q['Entertainment Plan'])||!!soundTier();
   if(req.indexOf('ent.feat:')===0)return entFeat(req.slice(9));
   if(req==='photo.coverage')return has(Q['Photo Tier'])||has(Q['Photo Plan']);
   if(req==='photo.video')return has(Q['Photo Video']);
@@ -520,7 +567,10 @@ const SUMMARY=[
   {key:'decor', div:'Decor', head:'Decor Plan', subs:[
      ['Main Table','Decor Honor Tier'],['Centerpieces','Decor CP Tier'],
      ['Dining Table','Decor Dining Tier'],['Add-Ons','Decor Extras Tier']]},
-  {key:'ent', div:'Entertainment', head:'Entertainment Plan', subs:[['','Entertainment Plan']]},
+  // `alt` es de donde sale el tier cuando la columna principal viene vacia.
+  // Hoy solo Entertainment lo usa: el sonido suelto no tiene columna de plan.
+  {key:'ent', div:'Entertainment', head:'Entertainment Plan',
+     subs:[['','Entertainment Plan']], alt:function(){return soundTier();}},
   {key:'photo', div:'Photo', head:'Photo Tier', subs:[
      ['Coverage','Photo Tier'],['Video','Photo Video'],['Photo Shoot','Photo Shoot']]}
 ];
@@ -566,6 +616,7 @@ function summary(){
                     esc(TX('phrase','see_menu')||'See the menu')+' &rarr;</a></div>';
     } else {
       head=String(Q[d.head]||'');
+      if(!has(head)&&d.alt)head=d.alt();
       if(!has(head))return;
       // Cada subdivision ya se filtra con SU tier. Se arman por separado para
       // saber cuantas trajeron contenido: con dos o mas se rotulan, porque
@@ -573,7 +624,8 @@ function summary(){
       // plana eso se pierde. Con una sola el rotulo seria ruido.
       const seen={}, got=[];
       d.subs.forEach(function(sp){
-        const tier=String(Q[sp[1]]||'');
+        let tier=String(Q[sp[1]]||'');
+        if(!has(tier)&&d.alt)tier=d.alt();
         if(!has(tier))return;
         const ln=featLinesFor(d.div,sp[0],tier,seen);
         if(ln)got.push([sp[0],ln]);
