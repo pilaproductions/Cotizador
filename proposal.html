@@ -674,6 +674,9 @@ function pkgLevel(){
     if(u.slice(-8)==='-CLASSIC')return 'CLASSIC';
     return '';
   }
+  // Una campana (CMP-...) no es un paquete Signature ni Classic. Antes caia en
+  // CLASSIC y el cliente leia el nombre de un paquete que no compro.
+  if(u.indexOf('CMP-')===0)return '';
   const t=raw.toLowerCase();
   return (t==='prestige'||t==='legacy')?'SIGNATURE':'CLASSIC';
 }
