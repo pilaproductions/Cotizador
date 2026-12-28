@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cardona Hall — Quotation System v110</title>
+<title>Cardona Hall — Quotation System v111</title>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;600;700&family=Montserrat:wght@300;400;500;600&display=swap" rel="stylesheet">
 <style>
 :root{--gold:#C9A84C;--gold-light:#E8D5A3;--gold-pale:#FDF8EE;--gold-border:#D4B86A;--black:#0A0A0A;--dark:#1A1A1A;--dark2:#242424;--gray:#5A5A5A;--gray-light:#F5F5F5;--white:#FFFFFF;--red:#8B2020;--red-light:#FDECEA;--green:#1E5C2E;--green-light:#EAF4ED;--blue:#1A3A6B;--orange:#B85C00;--orange-light:#FFF3E0;}
@@ -213,7 +213,7 @@ body{background:#111;font-family:'Montserrat',sans-serif;font-size:13px;color:va
 
 <div class="page">
 <div class="header">
-  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v110</span></div></div>
+  <div><div class="brand-title" id="brandTitle">Cardona Hall</div><div class="brand-sub">Pilab Productions &nbsp;·&nbsp; Event Quotation System &nbsp;·&nbsp; <span id="buildTag" style="font-weight:700;letter-spacing:1px">v111</span></div></div>
   <div class="header-right">
     <div class="cot-box" id="cotNumber">COT-—</div>
     <div class="cot-meta">Created: <span id="createdDate">—</span> &nbsp;·&nbsp; Status: <span class="status-pill" id="statusPill">NEW</span></div>
@@ -2008,7 +2008,10 @@ function cateringFeatureRows(plan){
     if(r.type==='mains'){
       line.value='choose '+q;
       const st=Math.min(stars,q);
-      if(st)line.badge=st+' Star Dish'+(st>1?'es':'');
+      if(st){
+        const ph=((catalog.ui||{})['phrase|'+(st>1?'star_many':'star_one')]||{}).en;
+        line.badge=String(ph||('{n} Star Dish'+(st>1?'es':''))).replace('{n}',st);
+      }
     }
     else if(r.type==='sides')line.value='choose '+q;
     else if(r.type==='included'||q===1)line.value='Included';
@@ -2104,7 +2107,12 @@ function isFlagValue(v){
   const t=String(v==null?'':v).trim().toLowerCase();
   return t==='included'||t==='yes'||t==='y'||t==='true';
 }
-function lineIncluded(f){return String(f.value==null?'':f.value).trim()!=='';}
+// Lo que manda es la columna Included. Value puede traer texto en una fila que
+// NO viene (Included = N), y antes ese texto bastaba para contarla.
+function lineIncluded(f){
+  if(f.included===false)return false;
+  return String(f.value==null?'':f.value).trim()!=='';
+}
 function addonById(id){
   if(!id)return null;
   return (catalog.addons||[]).find(function(a){return String(a['Addon_ID']||'').trim()===String(id).trim();})||null;
@@ -5799,8 +5807,11 @@ function generatePDF(){
     const f=(vFeat||[]).find(function(x){return String(x.feature||'').toLowerCase()===name;});
     return (f&&f.value)?String(f.value):'';
   };
-  const celebTime=vGet('celebration time');
-  const loadIn=vGet('vendor load-in');
+  // El valor trae la cantidad y una explicacion ('5 hours. Dedicated time...').
+  // En la linea del evento va solo la cantidad; el texto completo sale abajo.
+  const antesDelPunto=function(t){return String(t||'').split('.')[0].trim();};
+  const celebTime=antesDelPunto(vGet('event duration')||vGet('celebration time'));
+  const loadIn=antesDelPunto(vGet('vendor load-in'));
   const eventLine2=[clockLine,
                     celebTime?celebTime+' of celebration':'',
                     loadIn?loadIn+' vendor load-in':'',
@@ -5813,6 +5824,8 @@ function generatePDF(){
   const depMin=parseFloat((BR.deposit&&BR.deposit.min)||1000)||1000;
   const depPct=parseFloat((BR.deposit&&BR.deposit.pct)||20)||20;
   const validDays=parseInt((BR.quote&&BR.quote.validity_days)||7)||7;
+  const dueDays=parseInt((BR.late_payment&&BR.late_payment.due_days)||15)||15;
+  const dueText='Balance due '+dueDays+' days before the event';
 
   const finalTotal=parseFloat((document.getElementById('p-final').textContent||'0').replace(/[$,]/g,''))||0;
   const subtotalList=parseFloat((document.getElementById('p-subtotal').textContent||'0').replace(/[$,]/g,''))||0;
@@ -5835,7 +5848,7 @@ function generatePDF(){
   const validShort=validAt.toLocaleDateString('en-US',{month:'2-digit',day:'2-digit',year:'numeric'});
   const metaDateLine=isRes
     ? `Issued ${issuedShort}`
-    : `Issued ${issuedShort} · Valid until ${validShort}`;
+    : `Issued ${issuedShort} · Price valid until ${validShort}`;
 
   let discDetail={};
   try{discDetail=JSON.parse(buildDiscountDetail());}catch(e){}
@@ -6090,8 +6103,8 @@ function generatePDF(){
 
   // Deposit note
   const depNote=isRes
-    ? `<div class="dep" style="color:#6EC98A">&#10003; Deposit received &nbsp;·&nbsp; Balance due at event</div>`
-    : `<div class="dep" style="color:#C9A84C">Deposit to confirm: ${fmtPDFMoney(depositVal)} &nbsp;·&nbsp; Balance due at event</div>`;
+    ? `<div class="dep" style="color:#6EC98A">&#10003; Deposit received &nbsp;·&nbsp; ${dueText}</div>`
+    : `<div class="dep" style="color:#C9A84C">Deposit to confirm: ${fmtPDFMoney(depositVal)} &nbsp;·&nbsp; ${dueText}</div>`;
 
   // Document meta
   // Mismo formato, pero que no quede duda de que ya es una reserva: una banda
@@ -6104,7 +6117,7 @@ function generatePDF(){
   const refLine=isRes?`<div class="dm-ref">REF. ${cotNum}</div>`:'';
   const statusBadge=isRes
     ? `<div class="dm-status" style="color:#2E7D4F;border-color:#bfe0cc;background:#f2f9f5">✓ Confirmed</div>`
-    : `<div class="dm-status" style="color:#B08D3C;border-color:#e6d7b0;background:#fbf6ea">Valid ${validDays} days</div>`;
+    : `<div class="dm-status" style="color:#B08D3C;border-color:#e6d7b0;background:#fbf6ea">Price valid ${validDays} days</div>`;
 
   const html=`<!DOCTYPE html><html><head><meta charset="UTF-8">
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@300;400;500;600;700&family=Montserrat:wght@200;300;400;500;600&display=swap" rel="stylesheet">
